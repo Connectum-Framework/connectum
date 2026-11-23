@@ -7,3 +7,4 @@
   duplicate it here. Update (or clear) this file when cutting a new release.
 -->
 - **No identity without a usable subject** — an identity whose subject holds no character after the control characters are removed is now refused with `Unauthenticated` by every auth interceptor, whatever produced it and with or without `propagateHeaders`, and a gateway type header of control characters only now falls back to `defaultType`.
+- Per-object authorization in the proto contract: declare `resources { action, id_field, type }` on a method and `createProtoAuthzInterceptor` asks your `resourceAuthorizer` (OpenFGA, SpiceDB, OPA, Cedar, Cerbos or your own) before the handler runs, with optional `NotFound` for objects the caller may not see.
