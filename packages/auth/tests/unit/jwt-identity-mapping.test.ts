@@ -143,7 +143,6 @@ describe("claimsMapping.roles: an unreadable shape ends authentication", () => {
         ["a boolean", true],
         ["an array holding a non-string", ["admin", 7]],
         ["an array holding an object", ["admin", { r: 1 }]],
-        ["null", null],
     ] as const) {
         it(`${label} fails with Unauthenticated`, async () => {
             const failure = await refusalFor({ roles: value }, { roles: "roles" });
@@ -155,6 +154,17 @@ describe("claimsMapping.roles: an unreadable shape ends authentication", () => {
         const identity = await identityFor({}, { roles: "roles" });
         assert.ok(identity, "the call must be authenticated");
         assert.deepStrictEqual(identity.roles, []);
+    });
+
+    it("a null claim gives no roles and the call is authenticated", async () => {
+        const identity = await identityFor({ roles: null }, { roles: "roles" });
+        assert.ok(identity, "the call must be authenticated");
+        assert.deepStrictEqual(identity.roles, []);
+    });
+
+    it("a null scopes claim gives no scopes", async () => {
+        const identity = await identityFor({ scp: null }, { scopes: "scp" });
+        assert.deepStrictEqual(identity?.scopes, []);
     });
 
     it("a mapping function that throws fails with Unauthenticated and its message is not sent", async () => {

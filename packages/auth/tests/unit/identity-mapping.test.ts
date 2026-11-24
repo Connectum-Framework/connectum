@@ -92,11 +92,14 @@ describe("normalizeList", () => {
         assert.deepStrictEqual(normalizeList(undefined), []);
     });
 
+    it("JSON null is an empty list, as an absent claim is", () => {
+        assert.deepStrictEqual(normalizeList(null), []);
+    });
+
     for (const [label, value] of [
         ["an object", { admin: true }],
         ["a number", 7],
         ["a boolean", false],
-        ["null", null],
         ["a function", () => []],
         ["a promise", Promise.resolve(["admin"])],
     ] as const) {
@@ -144,6 +147,10 @@ describe("claimKeys", () => {
         assert.deepStrictEqual(claimKeys("r")({ r: [] }), []);
     });
 
+    it("gives an empty list for a null claim", () => {
+        assert.deepStrictEqual(claimKeys("r")({ r: null }), []);
+    });
+
     it("reads a dotted path and a segment list the same way as a mapping does", () => {
         assert.deepStrictEqual(claimKeys("a.b")({ a: { b: { x: 1 } } }), ["x"]);
         assert.deepStrictEqual(claimKeys(["a.b"])({ "a.b": { x: 1 } }), ["x"]);
@@ -153,7 +160,6 @@ describe("claimKeys", () => {
         ["a string", "super-secret"],
         ["a number", 42],
         ["a boolean", true],
-        ["null", null],
         ["an array holding a string", ["super-secret"]],
         ["an array holding an array", [["super-secret"]]],
         ["an array holding null", [null]],

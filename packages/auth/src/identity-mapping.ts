@@ -133,15 +133,15 @@ const WHITESPACE = /\s+/;
  * An array whose entries are all strings is returned as it is (copied). A string is split on
  * `separator` (whitespace by default); each part is trimmed and empty parts are dropped, so
  * `"read  write"` and `"a, b"` with a comma separator give clean lists. `undefined` (an absent
- * claim) gives an empty list.
+ * claim) and `null` give an empty list.
  *
  * @param value - The claim value
  * @param separator - Where a string is split
  * @returns The list
- * @throws {IdentityMappingError} When the value is anything else: an object, a number, a boolean, `null`, or an array holding a non-string
+ * @throws {IdentityMappingError} When the value is anything else: an object, a number, a boolean, or an array holding a non-string
  */
 export function normalizeList(value: unknown, separator: string | RegExp = WHITESPACE): string[] {
-    if (value === undefined) {
+    if (value === undefined || value === null) {
         return [];
     }
     if (typeof value === "string") {
@@ -202,8 +202,8 @@ function assertClaimPath(factory: string, value: unknown): asserts value is Clai
  * objects, at `path`. Use it for a claim that is a map from role name to details, as ZITADEL sends
  * project roles (`{ "admin": { "<orgId>": "<domain>" } }`, or an array holding that object).
  *
- * Keys come in order of first appearance. An absent claim gives an empty list; a string, number,
- * boolean, `null` or an array holding a non-object fails authentication.
+ * Keys come in order of first appearance. An absent or `null` claim gives an empty list; a string, number,
+ * boolean or an array holding a non-object fails authentication.
  *
  * @param path - Where the claim lives
  * @returns A mapping function for `roles` or `scopes`
@@ -219,7 +219,7 @@ export function claimKeys(path: ClaimPath): (claims: Readonly<Record<string, unk
     return (claims) =>
         withPath(path, () => {
             const value = resolvePath(claims, path);
-            if (value === undefined) {
+            if (value === undefined || value === null) {
                 return [];
             }
             const keys = new Set<string>();

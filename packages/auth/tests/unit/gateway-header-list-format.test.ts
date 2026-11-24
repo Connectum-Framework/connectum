@@ -159,6 +159,13 @@ describe("json format", () => {
             assertRefusedNaming(await call({ roles: { header: "x-roles", format: "json" } }, { roles: value }), "x-roles");
         });
     }
+
+    it("JSON null is an empty list in the strict formats, as an absent header would be", async () => {
+        const json = await call({ roles: { header: "x-roles", format: "json" } }, { roles: "null" });
+        assert.deepStrictEqual(json.identity?.roles, []);
+        const base64 = await call({ roles: { header: "x-roles", format: "base64-json" } }, { roles: b64("null") });
+        assert.deepStrictEqual(base64.identity?.roles, []);
+    });
 });
 
 describe("base64-json format", () => {

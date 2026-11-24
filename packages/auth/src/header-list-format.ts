@@ -54,8 +54,9 @@ function parseJson(text: string): { readonly ok: true; readonly value: unknown }
     }
 }
 
-/** The strict reading of a JSON value: an array whose entries are all strings. */
+/** The strict reading of a JSON value: an array whose entries are all strings; JSON `null` carries no value and is an empty list. */
 function stringArray(value: unknown): string[] | undefined {
+    if (value === null) return [];
     if (!Array.isArray(value)) return undefined;
     for (let index = 0; index < value.length; index++) {
         if (typeof value[index] !== "string") return undefined;
