@@ -6,6 +6,7 @@
 
 import type { DescService, Message } from "@bufbuild/protobuf";
 import type { Interceptor } from "@connectrpc/connect";
+import type { ClaimsMapping } from "./identity-mapping.ts";
 
 /**
  * Interceptor factory function type
@@ -285,17 +286,39 @@ export interface JwtAuthInterceptorOptions {
     /** Allowed algorithms */
     algorithms?: string[] | undefined;
     /**
-     * Mapping from JWT claims to AuthContext fields.
-     * Supports dot-notation paths (e.g., "realm_access.roles").
+     * Mapping from JWT claims to AuthContext fields. Each field takes a dot-notation path
+     * (`"realm_access.roles"`), an array of literal path segments for a claim whose own name contains
+     * dots (`["https://example.com/roles"]`), or a synchronous function of the verified claims such as
+     * {@link claimKeys} (ZITADEL role maps) or {@link claimList} (another delimiter).
+     *
+     * `roles` and `scopes` read an array of strings or a string split on whitespace; an absent claim
+     * gives an empty list, and a claim that is present in any other shape ends the call with
+     * `Unauthenticated` (the message names the field and the claim, never the value). A mapped
+     * `subject` is the only source of the subject: when it is missing, empty or not a string the call
+     * ends with `Unauthenticated` and `sub` is not used. Without a `scopes` mapping the standard
+     * `scope` claim is read with the same shape rule.
      */
-    claimsMapping?:
-        | {
-              subject?: string | undefined;
-              name?: string | undefined;
-              roles?: string | undefined;
-              scopes?: string | undefined;
-          }
-        | undefined;
+    claimsMapping?: ClaimsMapping | undefined;
+    /**
+     * Expected JOSE header `typ`, checked by jose after the signature. Use `"at+jwt"` where the
+     * provider marks access tokens as RFC 9068 requires. A token without that header type, or with
+     * another one, ends with `Unauthenticated`. Omit the option to skip the check; an empty string
+     * throws when the interceptor is created.
+     */
+    typ?: string | undefined;
+    /**
+     * Last check on a verified token, run after the signature, issuer, audience and expiry and before
+     * the claims are mapped. Use it to refuse a token of the wrong kind that shares key, issuer and
+     * audience with the right one, for example an ID token presented as an access token. Only the
+     * literal result `true` accepts the token: any other result, including a truthy one and a promise,
+     * and any thrown error end the call with `Unauthenticated: Authentication failed`; a thrown
+     * message is never sent to the caller. The function is synchronous and must not do I/O.
+     *
+     * @param claims - The verified claims
+     * @param header - The verified JOSE protected header
+     * @returns `true` to accept the token
+     */
+    acceptToken?: ((claims: Readonly<Record<string, unknown>>, header: Readonly<Record<string, unknown>>) => boolean) | undefined;
     /**
      * Maximum token age.
      * Passed to jose jwtVerify options.
@@ -374,6 +397,26 @@ export interface AuthzInterceptorOptions {
 }
 
 /**
+ * How a gateway roles or scopes header is read:
+ * - `"auto"`: a JSON array of strings, else a delimited list (commas for roles, spaces for scopes);
+ *   a JSON object is refused;
+ * - `"list"`: only the delimited list, nothing is parsed as JSON;
+ * - `"json"`: only a JSON array of strings;
+ * - `"base64-json"`: base64 (or base64url) of a JSON array of strings, the form Envoy
+ *   `claim_to_headers` and Istio use for a list claim.
+ *
+ * A value that does not fit its format ends the call with `Unauthenticated`, naming the header and
+ * never the value. The strict formats let a deployment refuse anything else a gateway might forward.
+ */
+export type GatewayHeaderFormat = "auto" | "list" | "json" | "base64-json";
+
+/**
+ * A gateway roles or scopes header: its name, or the name with a declared format. A function is not
+ * accepted: it would read headers that the interceptor neither strips nor size-checks.
+ */
+export type GatewayListHeader = string | { readonly header: string; readonly format?: GatewayHeaderFormat | undefined };
+
+/**
  * Header name mapping for gateway auth context extraction.
  *
  * Maps AuthContext fields to custom header names used by the API gateway.
@@ -384,13 +427,19 @@ export interface GatewayHeaderMapping {
     /** Header containing the display name */
     readonly name?: string | undefined;
     /**
-     * Header containing the roles: a JSON array of strings (`["admin","editor"]`) or a
-     * comma-separated list (`admin, editor`). Any value that is not a JSON array, including
-     * JSON of another kind such as `123` or `true`, is read as a comma-separated list.
+     * Header containing the roles, or `{ header, format }` to declare how its value is read (see
+     * {@link GatewayHeaderFormat}). With the bare name the format is `"auto"`: a JSON array of
+     * strings (`["admin","editor"]`) or a comma-separated list (`admin, editor`). A value that is
+     * not a JSON array, including JSON of another kind such as `123` or `true`, is read as a
+     * comma-separated list, and a JSON object is refused with `Unauthenticated`.
      */
-    readonly roles?: string | undefined;
-    /** Header containing space-separated scopes */
-    readonly scopes?: string | undefined;
+    readonly roles?: GatewayListHeader | undefined;
+    /**
+     * Header containing the scopes, or `{ header, format }` to declare how its value is read.
+     * With the bare name the format is `"auto"`: a JSON array of strings, else a space-separated list;
+     * a JSON object is refused with `Unauthenticated`.
+     */
+    readonly scopes?: GatewayListHeader | undefined;
     /** Header containing credential type */
     readonly type?: string | undefined;
     /** Header containing JSON-encoded claims */
@@ -553,21 +602,17 @@ export interface SignedTokenIssuer {
      */
     readonly requireExpiration?: boolean | undefined;
     /**
-     * Mapping from token claims to AuthContext fields (dot-notation paths).
+     * Mapping from token claims to AuthContext fields, with the same forms and the same shape rules
+     * as `claimsMapping` of `createJwtAuthInterceptor`: a dot path, an array of literal segments, or a
+     * function of the verified claims.
      *
      * Only a claim named here is read. `subject` is the verified `iss` unless
      * `claimsMapping.subject` names another claim (then a missing or non-string value
      * rejects the call); `roles` and `scopes` are empty unless mapped, and the standard
-     * `scope` claim grants nothing until `claimsMapping.scopes` points at it.
+     * `scope` claim grants nothing until `claimsMapping.scopes` points at it. A mapped roles or
+     * scopes claim that is present in an unreadable shape rejects the call.
      */
-    readonly claimsMapping?:
-        | {
-              readonly subject?: string | undefined;
-              readonly name?: string | undefined;
-              readonly roles?: string | undefined;
-              readonly scopes?: string | undefined;
-          }
-        | undefined;
+    readonly claimsMapping?: ClaimsMapping | undefined;
 }
 
 /**

@@ -35,6 +35,9 @@ export { AuthzDeniedError } from "./errors.ts";
 export { createGatewayAuthInterceptor } from "./gateway-auth-interceptor.ts";
 // Header utilities
 export { parseAuthHeaders, setAuthHeaders } from "./headers.ts";
+// Identity mapping
+export type { ClaimMapper, ClaimPath, ClaimsMapping, MappedField } from "./identity-mapping.ts";
+export { claimKeys, claimList, IdentityMappingError, normalizeList, resolvePath } from "./identity-mapping.ts";
 // Internal (service-to-service) auth
 export { createInternalAuthInterceptor, meshIdentityTrust, sharedSecretTrust, signedTokenTrust } from "./internal-auth-interceptor.ts";
 export { createJwtAuthInterceptor } from "./jwt-auth-interceptor.ts";
@@ -58,7 +61,9 @@ export type {
     ClientBearerInterceptorOptions,
     ClientGatewayInterceptorOptions,
     GatewayAuthInterceptorOptions,
+    GatewayHeaderFormat,
     GatewayHeaderMapping,
+    GatewayListHeader,
     HideExistence,
     InterceptorFactory,
     InternalAuthInterceptorOptions,
