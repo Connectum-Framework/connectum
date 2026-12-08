@@ -11,6 +11,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { create } from "@bufbuild/protobuf";
+import type { Transport } from "@connectrpc/connect";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { createCatalogClient } from "../../src/catalogClient.ts";
 import type { CallOptions } from "../../src/context.ts";
@@ -114,6 +115,28 @@ describe("ctx.call timeoutMs", () => {
         });
     }
 
+    it("accepts the longest timer delay, 2147483647, and the callee still runs under the inbound deadline", async () => {
+        const h = harness();
+        await h.run({ timeoutMs: 2_147_483_647 });
+        const [seen] = h.seen;
+        assert.ok(seen !== undefined && seen <= 2000, `the callee must stay under the inbound deadline, saw ${String(seen)}`);
+    });
+
+    it("rejects 2147483648 with InvalidArgument naming timeoutMs and the limit, without calling the callee", async () => {
+        const h = harness();
+        await assert.rejects(
+            () => h.run({ timeoutMs: 2_147_483_648 }),
+            (error: unknown) => {
+                const err = ConnectError.from(error);
+                assert.strictEqual(err.code, Code.InvalidArgument);
+                assert.match(err.rawMessage, /timeoutMs/);
+                assert.match(err.rawMessage, /2147483647/);
+                return true;
+            },
+        );
+        assert.deepStrictEqual(h.seen, [], "a deadline the transport would ignore must not become a call without a timeout");
+    });
+
     it("fails with DeadlineExceeded, without calling the callee, when the inbound deadline has already passed", async () => {
         const seen: Array<number | undefined> = [];
         let outcome: unknown = "not run";
@@ -198,6 +221,8 @@ describe("ctx.stream timeoutMs", () => {
 describe("createCatalogClient timeoutMs", () => {
     function client() {
         const calls: number[] = [];
+        /** What the transport was asked for, one entry per unary call. */
+        const transportTimeouts: Array<number | undefined> = [];
         const remote = createRouterTransport((router) => {
             router.service(StreamingService, {
                 echo: (req, ctx) => {
@@ -211,7 +236,19 @@ describe("createCatalogClient timeoutMs", () => {
                 async *bidi() {},
             });
         });
-        return { calls, client: createCatalogClient({ catalog, resolver: singleTransportResolver(remote) }) };
+        // A pass-through that records the deadline the callee would run under. The
+        // callee only sees the remaining time, so the value it reports cannot prove
+        // which timeout the client handed to the transport.
+        const recording: Transport = {
+            unary(method, signal, timeoutMs, headers, message, contextValues) {
+                transportTimeouts.push(timeoutMs);
+                return remote.unary(method, signal, timeoutMs, headers, message, contextValues);
+            },
+            stream(method, signal, timeoutMs, headers, message, contextValues) {
+                return remote.stream(method, signal, timeoutMs, headers, message, contextValues);
+            },
+        };
+        return { calls, transportTimeouts, client: createCatalogClient({ catalog, resolver: singleTransportResolver(recording) }) };
     }
 
     it("passes a positive value to the callee", async () => {
@@ -221,7 +258,16 @@ describe("createCatalogClient timeoutMs", () => {
         assert.ok(calls[0] !== undefined && calls[0] > 0 && calls[0] <= 800, `callee deadline, saw ${String(calls[0])}`);
     });
 
-    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it("passes 2147483647 to the callee unchanged", async () => {
+        const { calls, transportTimeouts, client: c } = client();
+        await c.call("streaming.v1.StreamingService/Echo", create(ItemSchema, { value: "x", sequence: 0 }), { timeoutMs: 2_147_483_647 });
+        assert.deepStrictEqual(transportTimeouts, [2_147_483_647], "the transport must receive the caller's value, neither lifted nor shortened");
+        assert.strictEqual(calls.length, 1);
+        const [seen] = calls;
+        assert.ok(seen !== undefined && seen > 0 && seen <= 2_147_483_647, `callee deadline, saw ${String(seen)}`);
+    });
+
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
         it(`rejects ${String(value)} with InvalidArgument and does not call the callee`, async () => {
             const { calls, client: c } = client();
             await assert.rejects(

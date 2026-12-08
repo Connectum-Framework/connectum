@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// Fixture for the recursion regression test of the validation interceptor.
+// `RecursiveA` and `RecursiveB` refer to each other, and only the outer `v` is
+// valid: the nested one breaks the rule. A validator that stops descending into
+// mutually recursive messages accepts the nested violation, so the test that
+// sends this message catches exactly that.
+package validated.v1;
+
+import "buf/validate/validate.proto";
+
+message RecursiveA {
+  RecursiveB b = 1;
+}
+
+message RecursiveB {
+  RecursiveA a = 1;
+  int32 v = 2 [(buf.validate.field).int32.gt = 100];
+}
