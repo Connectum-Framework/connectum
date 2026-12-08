@@ -329,7 +329,7 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
             }
         }
 
-        // Parse scopes in the declared format (default: JSON array or space-separated)
+        // Parse scopes in the declared format (default: JSON array or whitespace-separated)
         let scopes: string[] = [];
         if (scopesHeader) {
             const scopesRaw = req.header.get(scopesHeader);

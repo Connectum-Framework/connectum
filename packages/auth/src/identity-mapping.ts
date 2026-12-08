@@ -36,7 +36,7 @@ export type ClaimMapper = ClaimPath | ((claims: Readonly<Record<string, unknown>
 export interface ClaimsMapping {
     /** Claim that holds the subject. When set it is the only source of the subject: there is no fallback to `sub`. */
     readonly subject?: ClaimMapper | undefined;
-    /** Claim that holds the display name. A value that is not a string is ignored. */
+    /** Claim that holds the display name. When set it is the only source of the name: an absent or non-string value gives no name, and the standard `name` claim is not read. */
     readonly name?: ClaimMapper | undefined;
     /** Claim that holds the roles: an array of strings, or a string split on whitespace. */
     readonly roles?: ClaimMapper | undefined;
@@ -211,7 +211,9 @@ function assertClaimPath(factory: string, value: unknown): asserts value is Clai
  *
  * @example ZITADEL
  * ```typescript
- * claimsMapping: { roles: claimKeys(["urn:zitadel:iam:org:project:roles"]) }
+ * // Read the roles of the protected project, not the generic claim: `urn:zitadel:iam:org:project:roles`
+ * // can carry the roles of the project of the application that requested the token.
+ * claimsMapping: { roles: claimKeys([`urn:zitadel:iam:org:project:${projectId}:roles`]) }
  * ```
  */
 export function claimKeys(path: ClaimPath): (claims: Readonly<Record<string, unknown>>) => string[] {
@@ -380,6 +382,15 @@ export function mapIdentityClaims(claims: Readonly<Record<string, unknown>>, map
  */
 export function hasMappedSubject(mapping: ClaimsMapping | undefined): boolean {
     return isMapped(mapping?.subject);
+}
+
+/**
+ * Whether a mapping names a display name. A named name is the only source of the name: when the
+ * mapped claim is absent or not a string the identity has no name, and the standard `name` claim
+ * is not read instead. An unnamed one means the standard `name` claim.
+ */
+export function hasMappedName(mapping: ClaimsMapping | undefined): boolean {
+    return isMapped(mapping?.name);
 }
 
 /** The refusal sent to a caller whose claims could not be mapped: `Unauthenticated`, with the original error as the cause. */

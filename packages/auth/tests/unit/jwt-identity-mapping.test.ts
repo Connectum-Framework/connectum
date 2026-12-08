@@ -269,6 +269,28 @@ describe("claimsMapping.subject and name", () => {
         assert.strictEqual(identity.name, undefined);
     });
 
+    it("a mapped name that is absent gives no name even when the standard name claim is present", async () => {
+        const identity = await identityFor({ name: "Standard Name" }, { name: "display" });
+        assert.ok(identity, "the call must be authenticated");
+        assert.strictEqual(identity.name, undefined);
+    });
+
+    it("a mapped name that is a number gives no name even when the standard name claim is present", async () => {
+        const identity = await identityFor({ display: 5, name: "Standard Name" }, { name: "display" });
+        assert.ok(identity, "the call must be authenticated");
+        assert.strictEqual(identity.name, undefined);
+    });
+
+    it("a mapped name that is a string is the name", async () => {
+        const identity = await identityFor({ display: "Mapped Name", name: "Standard Name" }, { name: "display" });
+        assert.strictEqual(identity?.name, "Mapped Name");
+    });
+
+    it("without a name mapping the standard name claim is the name", async () => {
+        const identity = await identityFor({ name: "Standard Name" }, {});
+        assert.strictEqual(identity?.name, "Standard Name");
+    });
+
     it("a name function that throws fails with Unauthenticated", async () => {
         const failure = await refusalFor(
             {},

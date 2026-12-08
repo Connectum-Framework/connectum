@@ -398,12 +398,12 @@ export interface AuthzInterceptorOptions {
 
 /**
  * How a gateway roles or scopes header is read:
- * - `"auto"`: a JSON array of strings, else a delimited list (commas for roles, spaces for scopes);
+ * - `"auto"`: a JSON array of strings, else a delimited list (commas for roles, whitespace for scopes);
  *   a JSON object is refused;
  * - `"list"`: only the delimited list, nothing is parsed as JSON;
  * - `"json"`: only a JSON array of strings;
  * - `"base64-json"`: base64 (or base64url) of a JSON array of strings, the form Envoy
- *   `claim_to_headers` and Istio use for a list claim.
+ *   `claim_to_headers` uses for a list claim.
  *
  * A value that does not fit its format ends the call with `Unauthenticated`, naming the header and
  * never the value. The strict formats let a deployment refuse anything else a gateway might forward.
@@ -436,7 +436,7 @@ export interface GatewayHeaderMapping {
     readonly roles?: GatewayListHeader | undefined;
     /**
      * Header containing the scopes, or `{ header, format }` to declare how its value is read.
-     * With the bare name the format is `"auto"`: a JSON array of strings, else a space-separated list;
+     * With the bare name the format is `"auto"`: a JSON array of strings, else a whitespace-separated list;
      * a JSON object is refused with `Unauthenticated`.
      */
     readonly scopes?: GatewayListHeader | undefined;

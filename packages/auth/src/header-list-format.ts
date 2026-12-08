@@ -2,7 +2,7 @@
  * Reading a roles or scopes list from a header a gateway sets.
  *
  * Gateways send a list claim in different shapes: a JSON array, a delimited list, or base64 of a
- * JSON array (Envoy `claim_to_headers`, Istio). A deployment declares which one its gateway sends,
+ * JSON array (Envoy `claim_to_headers`). A deployment declares which one its gateway sends,
  * so a value in any other shape is refused instead of being guessed at; `auto` keeps the lenient
  * reading that existed before a format could be declared.
  *
@@ -13,6 +13,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { assertHeaderName } from "./option-checks.ts";
 import { describeKind } from "./option-validation.ts";
 import type { GatewayHeaderFormat, GatewayListHeader } from "./types.ts";
+import { AUTH_HEADERS } from "./types.ts";
 
 /** The formats a gateway list header can declare, in the order the documentation lists them. */
 export const GATEWAY_HEADER_FORMATS: readonly GatewayHeaderFormat[] = ["auto", "list", "json", "base64-json"];
@@ -35,14 +36,23 @@ function misfit(headerName: string, expected: string): ConnectError {
     return new ConnectError(`Invalid identity header: ${headerName}: expected ${expected}`, Code.Unauthenticated);
 }
 
-/** Roles are a comma-separated list; scopes are separated by a single space, as the identity headers write them. */
-function readDelimited(raw: string, field: GatewayListField): string[] {
-    return field === "roles"
-        ? raw
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean)
-        : raw.split(" ").filter(Boolean);
+/** Lower-case names of the standard `x-auth-*` headers, which Connectum itself writes with scopes joined by a single space. */
+const STANDARD_AUTH_HEADERS: ReadonlySet<string> = new Set(Object.values(AUTH_HEADERS));
+
+/**
+ * Roles are a comma-separated list. Scopes are separated by whitespace, as in a JWT scope claim,
+ * except under the standard `x-auth-scopes` name: the writer of that header joins scopes with one
+ * space and allows a tab or form feed inside a scope, so splitting on other whitespace would turn
+ * one granted scope into two.
+ */
+function readDelimited(raw: string, field: GatewayListField, headerName: string): string[] {
+    if (field === "roles") {
+        return raw
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean);
+    }
+    return raw.split(STANDARD_AUTH_HEADERS.has(headerName.toLowerCase()) ? " " : /\s+/).filter(Boolean);
 }
 
 /** Parse `text` as JSON, or report that it is not JSON at all. */
@@ -98,7 +108,7 @@ function decodeBase64Text(raw: string): string | undefined {
 export function readHeaderList(raw: string, headerName: string, field: GatewayListField, format: GatewayHeaderFormat): string[] {
     switch (format) {
         case "list":
-            return readDelimited(raw, field);
+            return readDelimited(raw, field, headerName);
         case "json": {
             const parsed = parseJson(raw);
             const list = parsed.ok ? stringArray(parsed.value) : undefined;
@@ -120,7 +130,7 @@ export function readHeaderList(raw: string, headerName: string, field: GatewayLi
             if (parsed.ok && typeof parsed.value === "object" && parsed.value !== null) {
                 throw misfit(headerName, "a JSON array or a delimited list, got a JSON object");
             }
-            return readDelimited(raw, field);
+            return readDelimited(raw, field, headerName);
         }
     }
 }

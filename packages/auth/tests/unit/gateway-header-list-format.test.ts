@@ -105,6 +105,11 @@ describe("auto format (a bare header name)", () => {
         assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
     });
 
+    it("splits scopes on any whitespace, tabs included, as a JWT scope claim is split", async () => {
+        const { identity } = await call({ scopes: "x-scopes" }, { scopes: "read\twrite  admin" });
+        assert.deepStrictEqual(identity?.scopes, ["read", "write", "admin"]);
+    });
+
     it("reads scopes sent as a JSON array", async () => {
         const { identity } = await call({ scopes: "x-scopes" }, { scopes: '["read","write"]' });
         assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
@@ -131,6 +136,11 @@ describe("list format", () => {
 
     it("reads scopes as a space list", async () => {
         const { identity } = await call({ scopes: { header: "x-scopes", format: "list" } }, { scopes: "read write" });
+        assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
+    });
+
+    it("splits scopes on any whitespace, tabs included", async () => {
+        const { identity } = await call({ scopes: { header: "x-scopes", format: "list" } }, { scopes: "read\twrite" });
         assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
     });
 });
@@ -174,7 +184,7 @@ describe("base64-json format", () => {
         assert.deepStrictEqual(identity?.roles, ["admin", "viewer"]);
     });
 
-    it("reads base64url without padding (Envoy forward_payload_header, Istio)", async () => {
+    it("reads base64url without padding (Envoy forward_payload_header)", async () => {
         const text = '["admün","viewer"]';
         const { identity } = await call({ roles: { header: "x-roles", format: "base64-json" } }, { roles: b64url(text) });
         assert.deepStrictEqual(identity?.roles, ["admün", "viewer"]);

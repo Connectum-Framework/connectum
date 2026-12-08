@@ -12,7 +12,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createRemoteJWKSet, type JWTVerifyOptions, type JWTVerifyResult, jwtVerify } from "jose";
 import { createAuthInterceptor } from "./auth-interceptor.ts";
 import { isUsableSubject } from "./headers.ts";
-import { assertClaimsMapping, hasMappedSubject, IdentityMappingError, mapIdentityClaims, readStandardScopes, refuseUnreadableIdentity } from "./identity-mapping.ts";
+import { assertClaimsMapping, hasMappedName, hasMappedSubject, IdentityMappingError, mapIdentityClaims, readStandardScopes, refuseUnreadableIdentity } from "./identity-mapping.ts";
 import { assertExpectedClaim, assertJwksOptions, assertMaxTokenAge, assertPropagatedClaims, assertTokenAcceptance } from "./option-validation.ts";
 import type { AuthContext, JwtAuthInterceptorOptions } from "./types.ts";
 
@@ -222,7 +222,7 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
 
             return {
                 subject,
-                name: mapped.name ?? (typeof claims.name === "string" ? claims.name : undefined),
+                name: hasMappedName(claimsMapping) ? mapped.name : typeof claims.name === "string" ? claims.name : undefined,
                 roles: mapped.roles ?? [],
                 scopes: mapped.scopes ?? standardScopes,
                 claims,
