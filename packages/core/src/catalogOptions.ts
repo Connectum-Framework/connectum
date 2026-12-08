@@ -15,21 +15,32 @@ import { CatalogConfigError } from "./catalogErrors.ts";
 import type { ServiceDefinition } from "./defineService.ts";
 
 /**
+ * The longest `CallOptions.timeoutMs`: the longest delay a Node.js timer holds.
+ * connect-es 2.3.2 ignores a deadline above it, so the call would silently run
+ * with no timeout at all; refusing the value keeps that from happening unseen.
+ */
+const MAX_CALL_TIMEOUT_MS = 2_147_483_647;
+
+/**
  * Check a caller-supplied `CallOptions.timeoutMs` and return it (or `undefined`
  * when not set). A transport reads a non-positive timeout as "no deadline", so
  * `0` or a negative number would lift the limit the call inherits, and `NaN` /
- * `Infinity` produce different failures locally and over the wire. It is a
- * call-time input rather than configuration, so the failure is a `ConnectError`.
+ * `Infinity` produce different failures locally and over the wire. A value above
+ * 2147483647 is refused too (see {@link MAX_CALL_TIMEOUT_MS}). It is a call-time
+ * input rather than configuration, so the failure is a `ConnectError`.
  *
- * @throws ConnectError with `Code.InvalidArgument` if the value is not a finite number greater than zero
+ * @throws ConnectError with `Code.InvalidArgument` if the value is not a finite number greater than zero and at most 2147483647
  * @internal
  */
 export function assertCallTimeout(timeoutMs: unknown): number | undefined {
     if (timeoutMs === undefined) {
         return undefined;
     }
-    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-        throw new ConnectError(`CallOptions.timeoutMs must be a finite number of milliseconds greater than 0, got ${String(timeoutMs)}.`, Code.InvalidArgument);
+    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_CALL_TIMEOUT_MS) {
+        throw new ConnectError(
+            `CallOptions.timeoutMs must be a finite number of milliseconds greater than 0 and at most ${MAX_CALL_TIMEOUT_MS} (the longest Node.js timer delay), got ${String(timeoutMs)}.`,
+            Code.InvalidArgument,
+        );
     }
     return timeoutMs;
 }

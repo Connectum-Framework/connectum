@@ -114,6 +114,28 @@ describe("ctx.call timeoutMs", () => {
         });
     }
 
+    it("accepts the longest timer delay, 2147483647, and the callee still runs under the inbound deadline", async () => {
+        const h = harness();
+        await h.run({ timeoutMs: 2_147_483_647 });
+        const [seen] = h.seen;
+        assert.ok(seen !== undefined && seen <= 2000, `the callee must stay under the inbound deadline, saw ${String(seen)}`);
+    });
+
+    it("rejects 2147483648 with InvalidArgument naming timeoutMs and the limit, without calling the callee", async () => {
+        const h = harness();
+        await assert.rejects(
+            () => h.run({ timeoutMs: 2_147_483_648 }),
+            (error: unknown) => {
+                const err = ConnectError.from(error);
+                assert.strictEqual(err.code, Code.InvalidArgument);
+                assert.match(err.rawMessage, /timeoutMs/);
+                assert.match(err.rawMessage, /2147483647/);
+                return true;
+            },
+        );
+        assert.deepStrictEqual(h.seen, [], "a deadline the transport would ignore must not become a call without a timeout");
+    });
+
     it("fails with DeadlineExceeded, without calling the callee, when the inbound deadline has already passed", async () => {
         const seen: Array<number | undefined> = [];
         let outcome: unknown = "not run";
@@ -221,7 +243,13 @@ describe("createCatalogClient timeoutMs", () => {
         assert.ok(calls[0] !== undefined && calls[0] > 0 && calls[0] <= 800, `callee deadline, saw ${String(calls[0])}`);
     });
 
-    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it("passes 2147483647 to the callee unchanged", async () => {
+        const { calls, client: c } = client();
+        await c.call("streaming.v1.StreamingService/Echo", create(ItemSchema, { value: "x", sequence: 0 }), { timeoutMs: 2_147_483_647 });
+        assert.strictEqual(calls.length, 1);
+    });
+
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
         it(`rejects ${String(value)} with InvalidArgument and does not call the callee`, async () => {
             const { calls, client: c } = client();
             await assert.rejects(
