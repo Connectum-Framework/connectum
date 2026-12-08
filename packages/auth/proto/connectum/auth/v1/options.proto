@@ -62,8 +62,10 @@ message MethodAuth {
   // Per-object requirements: the caller must be allowed an action on a
   // specific resource named by the request. Every rule must allow, and the
   // rules are checked in declaration order. Rules are an additional gate on
-  // top of `requires`: an unmet `requires`, or a `policy: "deny"` set on the
-  // method itself, still refuses the call. A denial that is only a default (the
+  // top of `requires`: an unmet `requires` still refuses the call, and so does
+  // a `policy: "deny"` set on the method itself, except that a caller who
+  // satisfies `requires` is admitted past that deny (as without resources) and
+  // then faces the rules. A denial that is only a default (the
   // service `default_policy: "deny"` or the interceptor `defaultPolicy:
   // "deny"`) is replaced by the rules: the rules are then the requirement and
   // decide the call. Allowed only on methods whose request is a single

@@ -30,6 +30,8 @@ const rows: readonly Row[] = [
     { name: "internal method, trusted internal caller", auth: { internal: true, resources: READ_DOC }, subject: trustedInternalCaller(), outcome: "gate" },
     { name: "requires satisfied", auth: { requires: { roles: ["editor"] }, resources: READ_DOC }, subject: { ...caller, roles: ["editor"] }, outcome: "gate" },
     { name: "requires not satisfied", auth: { requires: { roles: ["editor"] }, resources: READ_DOC }, outcome: "deny" },
+    { name: "requires satisfied under the method's own policy deny", auth: { requires: { roles: ["editor"] }, policy: "deny", resources: READ_DOC }, subject: { ...caller, roles: ["editor"] }, outcome: "gate" },
+    { name: "requires not satisfied under the method's own policy deny", auth: { requires: { roles: ["editor"] }, policy: "deny", resources: READ_DOC }, outcome: "deny" },
     { name: "policy allow", auth: { policy: "allow", resources: READ_DOC }, outcome: "gate" },
     { name: "policy deny", auth: { policy: "deny", resources: READ_DOC }, outcome: "deny" },
     { name: "inherited service default deny", auth: { resources: READ_DOC }, serviceAuth: { defaultPolicy: "deny" }, outcome: "gate" },

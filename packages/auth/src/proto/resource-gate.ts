@@ -145,7 +145,11 @@ async function release(iterator: AsyncIterator<unknown> | undefined): Promise<vo
     }
 }
 
-/** Yield the message that was read ahead, then the rest of the stream, and release the source when done. */
+/**
+ * Yield the message that was read ahead, then the rest of the stream, and release the source when done.
+ * The source is released without throwing: when a read fails, a close failure in this `finally` would
+ * replace the error of the request that the client is owed.
+ */
 async function* replay<T>(first: T, iterator: AsyncIterator<T>): AsyncGenerator<T> {
     try {
         yield first;
@@ -153,7 +157,7 @@ async function* replay<T>(first: T, iterator: AsyncIterator<T>): AsyncGenerator<
             yield step.value;
         }
     } finally {
-        await iterator.return?.();
+        await release(iterator);
     }
 }
 

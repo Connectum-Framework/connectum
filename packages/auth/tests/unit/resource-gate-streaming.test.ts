@@ -198,4 +198,38 @@ describe("resource gate on a server-streaming method", () => {
             );
         assert.strictEqual(ConnectError.from(error).code, Code.PermissionDenied);
     });
+
+    it("keeps the request error when the stream fails while the handler reads it and closing the stream fails too", async () => {
+        const { service, methods } = buildResourceService({ Watch: { input: "DocRequest", kind: "server", auth: { resources: READ_DOC } } });
+        const method = methods.Watch as NonNullable<typeof methods.Watch>;
+        const first = messageOf(method, { id: "d1" });
+        const requestError = new ConnectError("second message is malformed", Code.InvalidArgument);
+        let reads = 0;
+        const iterable: AsyncIterable<unknown> = {
+            [Symbol.asyncIterator]: () => ({
+                next: async () => {
+                    reads += 1;
+                    if (reads === 1) return { done: false, value: first };
+                    throw requestError;
+                },
+                return: async () => {
+                    throw new Error("close failed");
+                },
+            }),
+        };
+        const interceptor = createProtoAuthzInterceptor({ resourceAuthorizer: { check: () => "allow" } });
+        const handler = interceptor((async (req: { message: AsyncIterable<unknown> }) => {
+            for await (const _ of req.message) {
+                // Reading the stream to its end is what makes the second read fail.
+            }
+            return { message: {} };
+        }) as never);
+        const error = await authContextStorage
+            .run(caller, () => handler({ ...createProtoMockRequest(service, method), stream: true, message: iterable } as never))
+            .then(
+                () => undefined,
+                (caught: unknown) => caught,
+            );
+        assert.strictEqual(error, requestError, "a failure to close the stream must not replace the error of the request");
+    });
 });
