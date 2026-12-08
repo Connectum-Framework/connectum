@@ -125,7 +125,14 @@ export function createResourceGate(
             throw error;
         }
 
-        return await next(forwarded);
+        // A downstream interceptor can fail before the handler ever starts the replayed stream; its
+        // finally block then never runs, so the source read ahead is closed here.
+        try {
+            return await next(forwarded);
+        } catch (error) {
+            await release(iterator);
+            throw error;
+        }
     };
 }
 

@@ -160,6 +160,22 @@ describe("resource gate on a server-streaming method", () => {
         assert.strictEqual(result.state.released, true);
     });
 
+    it("releases the request stream when a downstream interceptor fails before reading the request", async () => {
+        const { service, methods } = buildResourceService({ Watch: { input: "DocRequest", kind: "server", auth: { resources: READ_DOC } } });
+        const method = methods.Watch as NonNullable<typeof methods.Watch>;
+        const { iterable, state } = requestStream([messageOf(method, { id: "d1" })]);
+        const interceptor = createProtoAuthzInterceptor({ resourceAuthorizer: { check: () => "allow" } });
+        const failure = new Error("downstream failed");
+        const handler = interceptor((async () => {
+            throw failure;
+        }) as never);
+        await assert.rejects(
+            authContextStorage.run(caller, () => handler({ ...createProtoMockRequest(service, method), stream: true, message: iterable } as never)),
+            (caught: unknown) => caught === failure,
+        );
+        assert.strictEqual(state.released, true, "the stream read ahead must be released when the handler never got it");
+    });
+
     it("keeps the original refusal when releasing the request stream itself fails", async () => {
         const { service, methods } = buildResourceService({ Watch: { input: "DocRequest", kind: "server", auth: { resources: READ_DOC } } });
         const method = methods.Watch as NonNullable<typeof methods.Watch>;
