@@ -69,6 +69,31 @@ describe("OpenFGA recipe", () => {
     });
 });
 
+describe("OpenFGA recipe: ids that carry OpenFGA syntax", () => {
+    for (const [label, forged] of [
+        ["a subject that reads as a userset", { ...input, subject: { ...subject, subject: "victim#update" } }],
+        ["a subject with a colon", { ...input, subject: { ...subject, subject: "group:eng" } }],
+        ["the wildcard subject", { ...input, subject: { ...subject, subject: "*" } }],
+        ["a resource id that reads as a userset", { ...input, resource: { type: "doc", id: "d1#viewer" } }],
+        ["a resource id with a colon", { ...input, resource: { type: "doc", id: "other:d1" } }],
+        ["the wildcard resource id", { ...input, resource: { type: "doc", id: "*" } }],
+    ] as const) {
+        it(`denies ${label} without calling the engine`, async () => {
+            const { fetch, sent } = stub({ allowed: true });
+            const decision = await createOpenFgaAuthorizer({ apiUrl: "http://fga:8080", storeId: "s", fetch }).check(forged);
+            assert.strictEqual(decision, "deny");
+            assert.deepStrictEqual(sent, []);
+        });
+    }
+
+    it("still sends an ordinary subject and id", async () => {
+        const { fetch, sent } = stub({ allowed: true });
+        const decision = await createOpenFgaAuthorizer({ apiUrl: "http://fga:8080", storeId: "s", fetch }).check(input);
+        assert.strictEqual(decision, "allow");
+        assert.deepStrictEqual((sent[0]?.body as { tuple_key: unknown }).tuple_key, { user: "user:alice", relation: "update", object: "doc:d1" });
+    });
+});
+
 describe("SpiceDB recipe", () => {
     it("sends CheckPermission and allows on PERMISSIONSHIP_HAS_PERMISSION", async () => {
         const { fetch, sent } = stub({ permissionship: "PERMISSIONSHIP_HAS_PERMISSION" });
@@ -93,6 +118,20 @@ describe("SpiceDB recipe", () => {
         it(`denies ${permissionship}`, async () => {
             const { fetch } = stub({ permissionship });
             assert.strictEqual(await createSpiceDbAuthorizer({ endpoint: "http://s", presharedKey: "k", fetch }).check(input), "deny");
+        });
+    }
+});
+
+describe("SpiceDB recipe: the wildcard id", () => {
+    for (const [label, forged] of [
+        ["a subject whose id is *", { ...input, subject: { ...subject, subject: "*" } }],
+        ["a resource whose id is *", { ...input, resource: { type: "doc", id: "*" } }],
+    ] as const) {
+        it(`denies ${label} without calling the engine`, async () => {
+            const { fetch, sent } = stub({ permissionship: "PERMISSIONSHIP_HAS_PERMISSION" });
+            const decision = await createSpiceDbAuthorizer({ endpoint: "http://spice:8443", presharedKey: "k", fetch }).check(forged);
+            assert.strictEqual(decision, "deny");
+            assert.deepStrictEqual(sent, []);
         });
     }
 });
