@@ -11,6 +11,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { create } from "@bufbuild/protobuf";
+import type { Transport } from "@connectrpc/connect";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { createCatalogClient } from "../../src/catalogClient.ts";
 import type { CallOptions } from "../../src/context.ts";
@@ -220,6 +221,8 @@ describe("ctx.stream timeoutMs", () => {
 describe("createCatalogClient timeoutMs", () => {
     function client() {
         const calls: number[] = [];
+        /** What the transport was asked for, one entry per unary call. */
+        const transportTimeouts: Array<number | undefined> = [];
         const remote = createRouterTransport((router) => {
             router.service(StreamingService, {
                 echo: (req, ctx) => {
@@ -233,7 +236,19 @@ describe("createCatalogClient timeoutMs", () => {
                 async *bidi() {},
             });
         });
-        return { calls, client: createCatalogClient({ catalog, resolver: singleTransportResolver(remote) }) };
+        // A pass-through that records the deadline the callee would run under. The
+        // callee only sees the remaining time, so the value it reports cannot prove
+        // which timeout the client handed to the transport.
+        const recording: Transport = {
+            unary(method, signal, timeoutMs, headers, message, contextValues) {
+                transportTimeouts.push(timeoutMs);
+                return remote.unary(method, signal, timeoutMs, headers, message, contextValues);
+            },
+            stream(method, signal, timeoutMs, headers, message, contextValues) {
+                return remote.stream(method, signal, timeoutMs, headers, message, contextValues);
+            },
+        };
+        return { calls, transportTimeouts, client: createCatalogClient({ catalog, resolver: singleTransportResolver(recording) }) };
     }
 
     it("passes a positive value to the callee", async () => {
@@ -244,9 +259,12 @@ describe("createCatalogClient timeoutMs", () => {
     });
 
     it("passes 2147483647 to the callee unchanged", async () => {
-        const { calls, client: c } = client();
+        const { calls, transportTimeouts, client: c } = client();
         await c.call("streaming.v1.StreamingService/Echo", create(ItemSchema, { value: "x", sequence: 0 }), { timeoutMs: 2_147_483_647 });
+        assert.deepStrictEqual(transportTimeouts, [2_147_483_647], "the transport must receive the caller's value, neither lifted nor shortened");
         assert.strictEqual(calls.length, 1);
+        const [seen] = calls;
+        assert.ok(seen !== undefined && seen > 0 && seen <= 2_147_483_647, `callee deadline, saw ${String(seen)}`);
     });
 
     for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {

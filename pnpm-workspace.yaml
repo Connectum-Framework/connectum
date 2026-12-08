@@ -15,7 +15,11 @@ catalog:
   '@bufbuild/protobuf': ^2.17.0
   '@bufbuild/protoc-gen-es': ^2.17.0
   '@bufbuild/protoplugin': ^2.17.0
-  '@bufbuild/protovalidate': ^1.3.0
+  # ~1.2.0, not ^1.2.0: protovalidate 1.3.0 stops at the outer level of mutually
+  # recursive messages, so a nested violation reaches the handler. The published
+  # @connectum/interceptors range must keep consumers off 1.3.0 (regression test:
+  # packages/interceptors/tests/unit/validation-recursion.test.ts).
+  '@bufbuild/protovalidate': ~1.2.0
   '@commitlint/cli': ^20.4.1
   '@commitlint/config-conventional': ^20.4.1
   '@connectrpc/connect': ^2.3.2
