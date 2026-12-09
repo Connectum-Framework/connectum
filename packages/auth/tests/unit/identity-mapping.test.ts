@@ -201,6 +201,13 @@ describe("claimList", () => {
         assert.deepStrictEqual(claimList("groups", { separator: /(;)|(,)/ })({ groups: "a,viewer" }), ["a", "viewer"]);
     });
 
+    it("finds every delimiter of a sticky separator and leaves its lastIndex alone", () => {
+        const separator = /,/y;
+        separator.lastIndex = 3;
+        assert.deepStrictEqual(claimList("groups", { separator })({ groups: "admin,viewer" }), ["admin", "viewer"]);
+        assert.strictEqual(separator.lastIndex, 3);
+    });
+
     it("reads an array of strings as it is", () => {
         assert.deepStrictEqual(claimList("groups", { separator: "," })({ groups: ["a b", "c"] }), ["a b", "c"]);
     });

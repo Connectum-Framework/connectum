@@ -143,6 +143,16 @@ describe("list format", () => {
         const { identity } = await call({ scopes: { header: "x-scopes", format: "list" } }, { scopes: "read\twrite" });
         assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
     });
+
+    it("splits scopes on any whitespace under a standard name that is not the scopes header", async () => {
+        const { identity } = await call({ roles: "x-roles", scopes: { header: "x-auth-roles", format: "list" } }, { scopes: "read\twrite" });
+        assert.deepStrictEqual(identity?.scopes, ["read", "write"]);
+    });
+
+    it("keeps a tab inside a scope under the standard x-auth-scopes name, splitting on one space", async () => {
+        const { identity } = await call({ scopes: { header: "x-auth-scopes", format: "list" } }, { scopes: "a\tb c" });
+        assert.deepStrictEqual(identity?.scopes, ["a\tb", "c"]);
+    });
 });
 
 describe("json format", () => {

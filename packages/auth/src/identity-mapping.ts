@@ -141,8 +141,13 @@ function splitOn(text: string, separator: string | RegExp): string[] {
     if (typeof separator === "string") {
         return text.split(separator);
     }
-    // A copy with `g`, so that the caller's `lastIndex` is not moved and every match is found.
-    const pattern = new RegExp(separator.source, separator.flags.includes("g") ? separator.flags : `${separator.flags}g`);
+    // A copy for `matchAll`: the caller's regex is left alone, `lastIndex` included. The copy has
+    // `g`, so every match is found, and no `y`: a sticky pattern matches only at `lastIndex`, so
+    // `matchAll` on a copy starting at 0 would miss the first delimiter that does not begin the
+    // text and stop there. The text is split at the match boundaries, so a capture group never
+    // reaches the result.
+    const flags = separator.flags.replace("y", "");
+    const pattern = new RegExp(separator.source, flags.includes("g") ? flags : `${flags}g`);
     const parts: string[] = [];
     let start = 0;
     for (const match of text.matchAll(pattern)) {

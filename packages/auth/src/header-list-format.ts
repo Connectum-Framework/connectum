@@ -36,14 +36,12 @@ function misfit(headerName: string, expected: string): ConnectError {
     return new ConnectError(`Invalid identity header: ${headerName}: expected ${expected}`, Code.Unauthenticated);
 }
 
-/** Lower-case names of the standard `x-auth-*` headers, which Connectum itself writes with scopes joined by a single space. */
-const STANDARD_AUTH_HEADERS: ReadonlySet<string> = new Set(Object.values(AUTH_HEADERS));
-
 /**
  * Roles are a comma-separated list. Scopes are separated by whitespace, as in a JWT scope claim,
- * except under the standard `x-auth-scopes` name: the writer of that header joins scopes with one
- * space and allows a tab or form feed inside a scope, so splitting on other whitespace would turn
- * one granted scope into two.
+ * with one exception: only the standard `x-auth-scopes` name splits on a single space, because the
+ * writer of that header joins scopes with one space and allows a tab or form feed inside a scope.
+ * Every other name, a standard `x-auth-*` name a claim is mapped onto included, splits on any
+ * whitespace.
  */
 function readDelimited(raw: string, field: GatewayListField, headerName: string): string[] {
     if (field === "roles") {
@@ -52,7 +50,7 @@ function readDelimited(raw: string, field: GatewayListField, headerName: string)
             .map((item) => item.trim())
             .filter(Boolean);
     }
-    return raw.split(STANDARD_AUTH_HEADERS.has(headerName.toLowerCase()) ? " " : /\s+/).filter(Boolean);
+    return raw.split(headerName.toLowerCase() === AUTH_HEADERS.SCOPES ? " " : /\s+/).filter(Boolean);
 }
 
 /** Parse `text` as JSON, or report that it is not JSON at all. */
