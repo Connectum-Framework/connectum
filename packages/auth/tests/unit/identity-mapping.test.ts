@@ -23,6 +23,13 @@ function failsWithoutEchoing(call: () => unknown, secret: string): IdentityMappi
     return caught;
 }
 
+/** Yield to the event loop until Node has reported every pending unhandled rejection. */
+async function settleRejections(): Promise<void> {
+    for (let round = 0; round < 3; round++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+}
+
 describe("resolvePath", () => {
     it("walks a dot path through nested objects", () => {
         assert.deepStrictEqual(resolvePath({ a: { b: ["x"] } }, "a.b"), ["x"]);
@@ -268,6 +275,21 @@ describe("mapIdentityClaims", () => {
 
     it("a function that returns a promise is refused", () => {
         failsWithoutEchoing(() => mapIdentityClaims({}, { scopes: (() => Promise.resolve(["read"])) as never }), "never-present");
+    });
+
+    it("a function that returns a rejected promise is refused without an unhandled rejection", async () => {
+        const seen: unknown[] = [];
+        const record = (reason: unknown): void => {
+            seen.push(reason);
+        };
+        process.on("unhandledRejection", record);
+        try {
+            failsWithoutEchoing(() => mapIdentityClaims({}, { roles: () => Promise.reject(new Error("secret detail")) }), "secret detail");
+            await settleRejections();
+            assert.deepStrictEqual(seen, []);
+        } finally {
+            process.off("unhandledRejection", record);
+        }
     });
 
     it("a function that returns a number is refused for a list and ignored for a name", () => {

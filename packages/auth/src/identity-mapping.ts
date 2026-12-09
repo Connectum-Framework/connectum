@@ -15,6 +15,7 @@
  */
 
 import { Code, ConnectError } from "@connectrpc/connect";
+import { discardThenableRejection } from "./thenable.ts";
 
 /**
  * Where a claim lives: a string, read as a path split on `.`, or a list of literal path segments
@@ -341,7 +342,12 @@ function evaluate(field: MappedField, mapper: ClaimMapper, claims: Readonly<Reco
         return resolvePath(claims, mapper);
     }
     try {
-        return mapper(claims);
+        const result = mapper(claims);
+        // A promise is not a claim value: the shape check at the call site refuses it. Nothing
+        // reads its rejection, though, so handle that here, before it becomes unhandled and can
+        // end the process instead of failing the call.
+        discardThenableRejection(result);
+        return result;
     } catch (error) {
         if (error instanceof IdentityMappingError) {
             // A shape error raised by an extractor already names its claim; add the field.
