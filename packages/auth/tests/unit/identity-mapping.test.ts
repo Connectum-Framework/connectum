@@ -326,6 +326,17 @@ describe("assertClaimMapper and assertClaimsMapping", () => {
         assert.doesNotThrow(() => assertClaimsMapping("signedTokenTrust", "claimsMapping", undefined));
     });
 
+    it("refuses a container that is not an object, and still accepts an omitted one", () => {
+        for (const value of ["roles", [], [{ roles: "roles" }], null, 7, () => []]) {
+            assert.throws(
+                () => assertClaimsMapping("f", "claimsMapping", value),
+                (error: unknown) => error instanceof TypeError && error.message.includes("f") && error.message.includes("claimsMapping"),
+                `value ${JSON.stringify(value)}`,
+            );
+        }
+        assert.doesNotThrow(() => assertClaimsMapping("f", "claimsMapping", undefined));
+    });
+
     it("does not echo a refused value", () => {
         assert.throws(
             () => assertClaimMapper("f", "o", { secret: "super-secret" }),

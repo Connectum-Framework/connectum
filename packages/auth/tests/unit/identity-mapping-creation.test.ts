@@ -29,6 +29,33 @@ function namesFactoryAndField(factory: string, field: string) {
     return (error: unknown): boolean => error instanceof TypeError && error.message.includes(factory) && error.message.includes(field);
 }
 
+/** The forms a mapping container cannot take: each one would otherwise read as an empty mapping. */
+const BAD_CONTAINERS: ReadonlyArray<readonly [string, unknown]> = [
+    ["a string", "roles"],
+    ["an empty array", []],
+    ["an array holding a mapping", [{ roles: "roles" }]],
+    ["null", null],
+    ["a number", 7],
+];
+
+const issuer = (claimsMapping: unknown) => ({ issuers: { "svc-a": { jwksUri: "http://127.0.0.1:1/jwks.json", claimsMapping: claimsMapping as never } } });
+
+describe("a claimsMapping that is not an object", () => {
+    for (const [label, value] of BAD_CONTAINERS) {
+        it(`createJwtAuthInterceptor refuses ${label}`, () => {
+            assert.throws(() => createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, claimsMapping: value as never }), namesFactoryAndField("createJwtAuthInterceptor", "claimsMapping"));
+        });
+
+        it(`signedTokenTrust refuses ${label}`, () => {
+            assert.throws(() => signedTokenTrust(issuer(value)), namesFactoryAndField("signedTokenTrust", "claimsMapping"));
+        });
+    }
+
+    it("an omitted mapping is accepted", () => {
+        assert.doesNotThrow(() => createJwtAuthInterceptor({ secret: TEST_JWT_SECRET }));
+    });
+});
+
 describe("createJwtAuthInterceptor claimsMapping", () => {
     for (const field of FIELDS) {
         for (const [label, value] of BAD_MAPPERS) {
@@ -48,8 +75,6 @@ describe("createJwtAuthInterceptor claimsMapping", () => {
 });
 
 describe("signedTokenTrust claimsMapping", () => {
-    const issuer = (claimsMapping: unknown) => ({ issuers: { "svc-a": { jwksUri: "http://127.0.0.1:1/jwks.json", claimsMapping: claimsMapping as never } } });
-
     for (const field of FIELDS) {
         for (const [label, value] of BAD_MAPPERS) {
             it(`refuses ${label} for ${field}`, () => {

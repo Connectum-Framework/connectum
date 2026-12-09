@@ -311,16 +311,24 @@ export function assertClaimMapper(factory: string, option: string, value: unknow
 }
 
 /**
- * Check every field of a claims mapping.
+ * Check a claims mapping: the container is an object, and every field is absent, the empty string,
+ * a function, a non-empty string or a non-empty array of non-empty strings.
+ *
+ * `undefined` is the one way to say "no mapping". A container of another kind (a string, an array,
+ * `null`) would read as an empty mapping, so the interceptor would silently use `sub`, the standard
+ * `scope` claim and no roles instead of reporting the configuration error.
  *
  * @param factory - Name of the factory, for the message
  * @param option - The option path of the mapping, for example `claimsMapping`
  * @param mapping - The configured mapping
- * @throws {TypeError} When a field is not a usable mapper
+ * @throws {TypeError} When the container is not an object, or a field is not a usable mapper
  */
 export function assertClaimsMapping(factory: string, option: string, mapping: unknown): void {
-    if (typeof mapping !== "object" || mapping === null) {
+    if (mapping === undefined) {
         return;
+    }
+    if (typeof mapping !== "object" || mapping === null || Array.isArray(mapping)) {
+        throw new TypeError(`@connectum/auth: ${factory} ${option} must be an object whose fields name claims; got ${nameKind(mapping)}`);
     }
     for (const field of ["subject", "name", "roles", "scopes"] as const) {
         assertClaimMapper(factory, `${option}.${field}`, (mapping as Record<string, unknown>)[field]);
