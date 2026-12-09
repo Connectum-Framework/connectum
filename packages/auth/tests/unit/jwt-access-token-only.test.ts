@@ -66,6 +66,13 @@ function assertRefused(outcome: Outcome, message = "Authentication failed"): voi
     }
 }
 
+/** Yield to the event loop until Node has reported every pending unhandled rejection. */
+async function settleRejections(): Promise<void> {
+    for (let round = 0; round < 3; round++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+}
+
 describe("without typ and acceptToken", () => {
     it("an ID token is accepted as an access token, exactly as before (the opt-in default)", async () => {
         const outcome = await call(await sign(ZITADEL_ID_TOKEN_CLAIMS), {});
@@ -150,6 +157,24 @@ describe("acceptToken", () => {
         assertRefused(outcome);
         if (!outcome.reached) {
             assert.ok(!(outcome.error as Error).message.includes("secret detail"), (outcome.error as Error).message);
+        }
+    });
+
+    it("refuses a check that returns a rejected promise without an unhandled rejection", async () => {
+        const seen: unknown[] = [];
+        const record = (reason: unknown): void => {
+            seen.push(reason);
+        };
+        process.on("unhandledRejection", record);
+        try {
+            const outcome = await call(await sign(ZITADEL_ACCESS_TOKEN_CLAIMS), {
+                acceptToken: (() => Promise.reject(new Error("secret detail"))) as never,
+            });
+            assertRefused(outcome);
+            await settleRejections();
+            assert.deepStrictEqual(seen, []);
+        } finally {
+            process.off("unhandledRejection", record);
         }
     });
 

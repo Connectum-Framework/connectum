@@ -14,6 +14,7 @@ import { createAuthInterceptor } from "./auth-interceptor.ts";
 import { isUsableSubject } from "./headers.ts";
 import { assertClaimsMapping, hasMappedName, hasMappedSubject, IdentityMappingError, mapIdentityClaims, readStandardScopes, refuseUnreadableIdentity } from "./identity-mapping.ts";
 import { assertExpectedClaim, assertJwksOptions, assertMaxTokenAge, assertPropagatedClaims, assertTokenAcceptance } from "./option-validation.ts";
+import { discardThenableRejection } from "./thenable.ts";
 import type { AuthContext, JwtAuthInterceptorOptions } from "./types.ts";
 
 /**
@@ -191,6 +192,9 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
                 } catch {
                     // Left as refused.
                 }
+                // A promise is not `true`, so it is refused below. It has no reader, though, and a
+                // rejected one would surface as an unhandled rejection; handle it before that.
+                discardThenableRejection(accepted);
                 if (accepted !== true) {
                     throw new ConnectError("Authentication failed", Code.Unauthenticated);
                 }
