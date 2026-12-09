@@ -93,7 +93,8 @@ function decodeBase64Text(raw: string): string | undefined {
  * - `auto`: a value that parses as a JSON array yields its string entries as sent (non-strings are
  *   dropped, nothing is trimmed or split); a JSON object is refused; every other value, JSON
  *   scalars such as `123` or `true` included, is a delimited list, so a role named like a JSON
- *   literal stays a role;
+ *   literal stays a role. The standard `x-auth-scopes` header is the exception: Connectum writes
+ *   it, so it keeps its single-space reading and a scope that looks like JSON stays one scope;
  * - `list`: the delimited list only; JSON is not looked at;
  * - `json`: a JSON array whose entries are all strings, nothing else;
  * - `base64-json`: base64 or base64url of such an array.
@@ -123,6 +124,14 @@ export function readHeaderList(raw: string, headerName: string, field: GatewayLi
             return list;
         }
         default: {
+            // A standard x-auth-scopes header is written by setAuthHeaders: scopes joined by one
+            // space, and a scope may be any text without a space, including text that happens to
+            // parse as a JSON array or object. Reading it as JSON would turn one granted scope
+            // into a different list, or refuse the header, and the write/read round trip would
+            // break. Custom headers come from a gateway and keep the JSON detection.
+            if (field === "scopes" && headerName.toLowerCase() === AUTH_HEADERS.SCOPES) {
+                return readDelimited(raw, field, headerName);
+            }
             const parsed = parseJson(raw);
             if (parsed.ok && Array.isArray(parsed.value)) {
                 return parsed.value.filter((entry): entry is string => typeof entry === "string");

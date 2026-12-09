@@ -5,9 +5,11 @@
  * and drops empty pieces. An empty scope therefore used to vanish (`["a", "", "b"]` was written as
  * `a  b` and read as `["a", "b"]`) and `[""]` was written as an empty header and read as no
  * scopes. A scope may not be empty or contain a space: the writer refuses it, as it refuses a
- * space, and every accepted list reads back as written. Roles are JSON, so empty and blank roles
- * round-trip as they are. The reader stays tolerant of what other writers send (doubled, leading
- * or trailing spaces), which no Connectum writer produces.
+ * space, and every accepted list reads back as written. A scope may hold any other text, even text
+ * that parses as JSON (`["admin"]`): the gateway reader of the standard header must keep it as one
+ * scope, or it would grant a privilege that was never granted. Roles are JSON, so empty and blank
+ * roles round-trip as they are. The reader stays tolerant of what other writers send (doubled,
+ * leading or trailing spaces), which no Connectum writer produces.
  */
 
 import assert from "node:assert";
@@ -39,6 +41,9 @@ const ACCEPTED: Array<[string, string[]]> = [
     ["a scope with an inner tab", ["a\tb"]],
     ["a scope with a leading tab", ["\ta", "b"]],
     ["a scope that is one tab", ["\t"]],
+    ["a scope that is JSON array text", ['["admin"]']],
+    ["a scope that is JSON object text", ['{"admin":true}']],
+    ["a scope that starts with a bracket", ["[admin", "viewer]"]],
     ["a non-Latin scope", ["чтение", "读取"]],
     ["a scope that starts with the encoding prefix", ["utf-8''x"]],
     ["a Latin-1 scope", ["café"]],
