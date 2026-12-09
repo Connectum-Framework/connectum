@@ -128,6 +128,32 @@ export function resolvePath(source: Readonly<Record<string, unknown>>, path: Cla
 const WHITESPACE = /\s+/;
 
 /**
+ * Split `text` on `separator`.
+ *
+ * A regular expression a user writes may hold capture groups (`/(;)|(,)/`), and `String.split`
+ * inserts what each group matched: an unmatched group becomes an empty slot, which has no
+ * `trim`, and a matched one becomes a list entry of its own. The text is therefore split at the
+ * match boundaries, so a group never reaches the result; a separator without groups gives the
+ * same parts as `String.split` does.
+ */
+function splitOn(text: string, separator: string | RegExp): string[] {
+    if (typeof separator === "string") {
+        return text.split(separator);
+    }
+    // A copy with `g`, so that the caller's `lastIndex` is not moved and every match is found.
+    const pattern = new RegExp(separator.source, separator.flags.includes("g") ? separator.flags : `${separator.flags}g`);
+    const parts: string[] = [];
+    let start = 0;
+    for (const match of text.matchAll(pattern)) {
+        const index = match.index ?? 0;
+        parts.push(text.slice(start, index));
+        start = index + match[0].length;
+    }
+    parts.push(text.slice(start));
+    return parts;
+}
+
+/**
  * Turn a claim value into a list of strings.
  *
  * An array whose entries are all strings is returned as it is (copied). A string is split on
@@ -145,8 +171,7 @@ export function normalizeList(value: unknown, separator: string | RegExp = WHITE
         return [];
     }
     if (typeof value === "string") {
-        return value
-            .split(separator)
+        return splitOn(value, separator)
             .map((part) => part.trim())
             .filter((part) => part !== "");
     }

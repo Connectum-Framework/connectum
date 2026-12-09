@@ -186,6 +186,14 @@ describe("claimList", () => {
         assert.deepStrictEqual(claimList("groups", { separator: /[;,]/ })({ groups: "a;b,c" }), ["a", "b", "c"]);
     });
 
+    it("does not take what a capture group matched as a part", () => {
+        assert.deepStrictEqual(claimList("groups", { separator: /([;,])/ })({ groups: "a;b,c" }), ["a", "b", "c"]);
+    });
+
+    it("does not fail when the separator holds alternative capture groups", () => {
+        assert.deepStrictEqual(claimList("groups", { separator: /(;)|(,)/ })({ groups: "a,viewer" }), ["a", "viewer"]);
+    });
+
     it("reads an array of strings as it is", () => {
         assert.deepStrictEqual(claimList("groups", { separator: "," })({ groups: ["a b", "c"] }), ["a b", "c"]);
     });
