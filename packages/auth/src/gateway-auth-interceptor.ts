@@ -323,7 +323,7 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
         let roles: string[] = [];
         if (rolesHeader) {
             const rolesRaw = req.header.get(rolesHeader);
-            if (rolesRaw) {
+            if (rolesRaw !== null) {
                 assertStandardHeaderFits(rolesHeader, rolesRaw);
                 roles = readHeaderList(rolesRaw, rolesHeader, "roles", rolesFormat);
             }
@@ -333,7 +333,7 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
         let scopes: string[] = [];
         if (scopesHeader) {
             const scopesRaw = req.header.get(scopesHeader);
-            if (scopesRaw) {
+            if (scopesRaw !== null) {
                 assertStandardHeaderFits(scopesHeader, scopesRaw);
                 scopes = readHeaderList(scopesRaw, scopesHeader, "scopes", scopesFormat).map((scope) => readIdentityText(scopesHeader, scope, decode, false, MAX_HEADER_BYTES));
             }

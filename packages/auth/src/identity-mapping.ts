@@ -210,6 +210,10 @@ function describeShape(value: unknown): string {
     return nameKind(value);
 }
 
+// Only built-in extractors control both the diagnostic and the configured claim path.
+// A caller can throw the public IdentityMappingError with arbitrary text in either field.
+const extractors = new WeakSet<Exclude<ClaimMapper, ClaimPath>>();
+
 /** Run `read` and attach `path` to a shape error it throws, so the message names the claim. */
 function withPath<T>(path: ClaimPath, read: () => T): T {
     try {
@@ -249,7 +253,7 @@ function assertClaimPath(factory: string, value: unknown): asserts value is Clai
  */
 export function claimKeys(path: ClaimPath): (claims: Readonly<Record<string, unknown>>) => string[] {
     assertClaimPath("claimKeys", path);
-    return (claims) =>
+    const extract = (claims: Readonly<Record<string, unknown>>) =>
         withPath(path, () => {
             const value = resolvePath(claims, path);
             if (value === undefined || value === null) {
@@ -266,6 +270,8 @@ export function claimKeys(path: ClaimPath): (claims: Readonly<Record<string, unk
             }
             return [...keys];
         });
+    extractors.add(extract);
+    return extract;
 }
 
 /**
@@ -289,7 +295,9 @@ export function claimList(path: ClaimPath, options: { readonly separator: string
     if (!(separator instanceof RegExp) && !(typeof separator === "string" && separator.length > 0)) {
         throw new TypeError(`@connectum/auth: claimList separator must be a non-empty string or a regular expression; got ${describeMapperValue(separator)}`);
     }
-    return (claims) => withPath(path, () => normalizeList(resolvePath(claims, path), separator));
+    const extract = (claims: Readonly<Record<string, unknown>>) => withPath(path, () => normalizeList(resolvePath(claims, path), separator));
+    extractors.add(extract);
+    return extract;
 }
 
 /** Name the kind of a configured mapping value without printing it. */
@@ -348,13 +356,13 @@ function evaluate(field: MappedField, mapper: ClaimMapper, claims: Readonly<Reco
     }
     try {
         const result = mapper(claims);
-        // A promise is not a claim value: the shape check at the call site refuses it. Nothing
-        // reads its rejection, though, so handle that here, before it becomes unhandled and can
-        // end the process instead of failing the call.
-        discardThenableRejection(result);
+        // Optional fields ignore ordinary non-strings, so reject async mappers here.
+        if (discardThenableRejection(result)) {
+            throw new TypeError("Expected a synchronous claim mapper");
+        }
         return result;
     } catch (error) {
-        if (error instanceof IdentityMappingError) {
+        if (extractors.has(mapper) && error instanceof IdentityMappingError) {
             // A shape error raised by an extractor already names its claim; add the field.
             throw new IdentityMappingError(error.reason, { field, path: error.path, cause: error });
         }

@@ -188,6 +188,17 @@ describe("json format", () => {
     });
 });
 
+for (const format of ["json", "base64-json"] as const) {
+    for (const field of ["roles", "scopes"] as const) {
+        it(`distinguishes an empty ${format} ${field} header from an absent one`, async () => {
+            const header = `x-${field}`;
+            const mapping = { [field]: { header, format } };
+            assert.deepStrictEqual((await call(mapping, {})).identity?.[field], []);
+            assertRefusedNaming(await call(mapping, { [field]: "" }), header);
+        });
+    }
+}
+
 describe("base64-json format", () => {
     it("reads base64 of a JSON array (Envoy claim_to_headers)", async () => {
         const { identity } = await call({ roles: { header: "x-roles", format: "base64-json" } }, { roles: b64('["admin","viewer"]') });
@@ -206,6 +217,8 @@ describe("base64-json format", () => {
     });
 
     for (const [label, value] of [
+        ["surplus padding", "W10=="],
+        ["a trailing incomplete group", "W10gA"],
         ["plain JSON that is not base64", '["admin"]'],
         ["a comma list", "admin,viewer"],
         ["base64 of a JSON object", b64('{"admin":true}')],

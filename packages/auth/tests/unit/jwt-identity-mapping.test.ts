@@ -17,7 +17,7 @@ import { Code } from "@connectrpc/connect";
 import { assertConnectError, createMockNext, createMockRequest } from "@connectum/testing";
 import { createAuthzInterceptor } from "../../src/authz-interceptor.ts";
 import { getAuthContext } from "../../src/context.ts";
-import { claimKeys } from "../../src/identity-mapping.ts";
+import { claimKeys, IdentityMappingError } from "../../src/identity-mapping.ts";
 import { createJwtAuthInterceptor } from "../../src/jwt-auth-interceptor.ts";
 import { createTestJwt, TEST_JWT_SECRET } from "../../src/testing/test-jwt.ts";
 import type { AuthContext, JwtAuthInterceptorOptions } from "../../src/types.ts";
@@ -178,6 +178,23 @@ describe("claimsMapping.roles: an unreadable shape ends authentication", () => {
         );
         assertConnectError(failure, Code.Unauthenticated);
         assert.ok(!(failure as Error).message.includes("secret detail"), (failure as Error).message);
+    });
+
+    it("keeps a custom mapping error's reason and path out of the response", async () => {
+        const failure = await refusalFor({}, {
+            roles: () => {
+                throw new IdentityMappingError("private reason", { path: "private path" });
+            },
+        });
+        assertConnectError(failure, Code.Unauthenticated);
+        assert.doesNotMatch((failure as Error).message, /private/);
+        assert.match((failure as Error).message, /roles: mapping function failed/);
+    });
+
+    it("refuses an asynchronous name even though the display name is optional", async () => {
+        const failure = await refusalFor({}, { name: () => Promise.reject(new Error("private")) });
+        assertConnectError(failure, Code.Unauthenticated);
+        assert.doesNotMatch((failure as Error).message, /private/);
     });
 
     it("a mapping function that returns a promise fails: mappings are synchronous", async () => {

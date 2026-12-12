@@ -72,14 +72,16 @@ function stringArray(value: unknown): string[] | undefined {
     return [...(value as string[])];
 }
 
-/** Standard or URL-safe base64 alphabet, optionally padded; nothing else, so a typo is refused rather than skipped. */
-const BASE64_TEXT = /^[A-Za-z0-9+/_-]*={0,2}$/;
-
 /** Decode base64 or base64url as UTF-8, or `undefined` when the text is not valid base64 of UTF-8. */
 function decodeBase64Text(raw: string): string | undefined {
-    if (!BASE64_TEXT.test(raw)) return undefined;
     try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(raw, "base64"));
+        // Buffer silently skips invalid characters and incomplete groups. Compare with
+        // the canonical encoding in the supplied alphabet, preserving optional padding.
+        const bytes = Buffer.from(raw, "base64");
+        const padded = bytes.toString("base64");
+        const encoded = /[-_]/.test(raw) ? padded.replaceAll("+", "-").replaceAll("/", "_") : padded;
+        if (raw !== encoded && raw !== encoded.replace(/=+$/, "")) return undefined;
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
         return undefined;
     }
@@ -162,7 +164,7 @@ export function assertListHeader(option: string, value: unknown): void {
         assertHeaderName(`Gateway auth ${option}`, value);
         return;
     }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    if (typeof value !== "object" || Array.isArray(value)) {
         throw new TypeError(
             `@connectum/auth: Gateway auth ${option} must be a header name or { header, format }${typeof value === "function" ? " (a function is not accepted: it would read headers that are not stripped or size-checked)" : ""}; got ${describeKind(value)}`,
         );
