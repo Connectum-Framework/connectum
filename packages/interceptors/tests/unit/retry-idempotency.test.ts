@@ -29,19 +29,17 @@ for (const [level, attempts] of [
     }
 }
 
-for (const options of [{}, { idempotentOnly: false }]) {
-    it(`does not inspect the contract with ${JSON.stringify(options)}`, async () => {
-        const request = createMockRequest();
-        Object.defineProperty(request.method, "idempotency", { get: () => assert.fail("unexpected contract lookup") });
-        let calls = 0;
-        const run = createRetryInterceptor({ ...options, initialDelay: 0, maxRetries: 1 })(async () => {
-            calls++;
-            throw new ConnectError("busy", Code.Unavailable);
-        });
-        await assert.rejects(run(request), { code: Code.Unavailable });
-        assert.equal(calls, 2);
+it("only explicit false bypasses the contract check", async () => {
+    const request = createMockRequest();
+    Object.defineProperty(request.method, "idempotency", { get: () => assert.fail("unexpected contract lookup") });
+    let calls = 0;
+    const run = createRetryInterceptor({ idempotentOnly: false, initialDelay: 0, maxRetries: 1 })(async () => {
+        calls++;
+        throw new ConnectError("busy", Code.Unavailable);
     });
-}
+    await assert.rejects(run(request), { code: Code.Unavailable });
+    assert.equal(calls, 2);
+});
 
 it("a non-boolean idempotentOnly fails at construction", () => {
     for (const value of ["yes", null, 1]) {
@@ -52,15 +50,20 @@ it("a non-boolean idempotentOnly fails at construction", () => {
     }
 });
 
-it("disabling retry keeps an annotated method at one attempt", async () => {
-    const request = createMockRequest();
-    request.method.idempotency = Level.IDEMPOTENT;
-    const stack = createDefaultInterceptors({ retry: false, errorHandler: false, validation: false });
-    let calls = 0;
-    const run = stack.reduceRight<Parameters<Interceptor>[0]>((next, interceptor) => interceptor(next), async () => {
-        calls++;
-        throw new ConnectError("busy", Code.Unavailable);
+for (const retry of [true, {}, false] as const) {
+    it(`stack retry=${JSON.stringify(retry)} never replays an unmarked write or enables disabled retry`, async () => {
+        const request = createMockRequest();
+        request.method.idempotency = retry === false ? Level.IDEMPOTENT : Level.IDEMPOTENCY_UNKNOWN;
+        const stack = createDefaultInterceptors({ retry, errorHandler: false, validation: false });
+        let calls = 0;
+        const run = stack.reduceRight<Parameters<Interceptor>[0]>(
+            (next, interceptor) => interceptor(next),
+            async () => {
+                calls++;
+                throw new ConnectError("busy", Code.Unavailable);
+            },
+        );
+        await assert.rejects(run(request), { code: Code.Unavailable });
+        assert.equal(calls, 1);
     });
-    await assert.rejects(run(request), { code: Code.Unavailable });
-    assert.equal(calls, 1);
-});
+}

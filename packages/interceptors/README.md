@@ -73,24 +73,41 @@ export function buildServer(port = 5000, autoShutdown = false): Server {
 - Since 1.3, request and response bodies are omitted from
   logger output by default. See the [logger migration note](https://connectum.dev/en/migration/logger-bodies).
 
-## Retry safety with Connect-ES 2.4
+## Migrating retries to 1.4.0
 
 The server can commit a write before the connection drops. Connect-ES 2.4
 can report the lost response to the client as `Unavailable`, a retryable code.
 If you already enable retries, review **every retry layer** before upgrading.
 Use one layer where possible. Retrying on both sides can multiply attempts.
 
-With `@connectum/interceptors` 1.4.0, use
-`createRetryInterceptor({ idempotentOnly: true })` on a client transport or
-`createDefaultInterceptors({ retry: { idempotentOnly: true } })` on a server.
-The interceptor only retries methods marked `option idempotency_level = IDEMPOTENT;`
-or `NO_SIDE_EFFECTS` in the protobuf contract. Regenerate the descriptors used
-by the side performing retries. Only declare `NO_SIDE_EFFECTS` for operations
-that are safe to expose over HTTP GET.
+**Breaking change.** In 1.3, a retryable error could trigger another attempt
+on any unary method. In 1.4, `createRetryInterceptor()`, `retry: true` and
+`retry: { maxRetries: 2 }` all require a safe method declaration by default.
+Unmarked methods run once and return the original error. The default stack
+still leaves retry off.
 
-Unmarked methods get one attempt with the guard enabled. The guard defaults
-to `false` for compatibility. It does not deduplicate writes or make a handler
-idempotent. Leave retries disabled for writes that are unsafe to repeat.
+For each service:
+
+1. Find client and server retry policies, including generated configurations
+   using `--resilience retry`. Check gateways and background jobs separately.
+2. Leave unsafe writes unmarked. Mark a method `IDEMPOTENT` only if repeating
+   it has the same effect as one call. Use `NO_SIDE_EFFECTS` for pure reads
+   only. A Connect client configured for HTTP GET can use GET for those reads.
+3. Regenerate protobuf descriptors and deploy them on the side that retries.
+   An older descriptor without the declaration suppresses retries.
+4. Simulate a lost reply. Verify the number of handler calls and the resulting
+   state. An annotation does not implement deduplication.
+
+```proto
+rpc SetGreeting(HelloRequest) returns (HelloReply) {
+  option idempotency_level = IDEMPOTENT;
+}
+```
+
+For a chain where **every** method is independently safe to repeat,
+`createRetryInterceptor({ idempotentOnly: false })` or
+`retry: { idempotentOnly: false }` restores code-based retries. This bypass
+also covers future methods on the chain and can duplicate writes.
 
 ## Error text stays on the server
 

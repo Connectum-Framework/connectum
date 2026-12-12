@@ -5,7 +5,7 @@ import { createRetryInterceptor } from "@connectum/interceptors";
 import { transportParityTest } from "../../src/transportParityTest.ts";
 import { EchoService } from "../fixtures/echo/v1/echo_pb.ts";
 
-for (const idempotentOnly of [true, false]) {
+for (const idempotentOnly of [undefined, true, false]) {
     let calls = 0;
     function fail(): never {
         calls++;
@@ -15,7 +15,7 @@ for (const idempotentOnly of [true, false]) {
 
     transportParityTest(`unmarked method with idempotentOnly=${idempotentOnly}`, {
         services: [service],
-        clientInterceptors: [createRetryInterceptor({ idempotentOnly, maxRetries: 1, initialDelay: 1 })],
+        clientInterceptors: [createRetryInterceptor({ ...(idempotentOnly === undefined ? {} : { idempotentOnly }), maxRetries: 1, initialDelay: 1 })],
         scenario: async ({ transport }) => {
             calls = 0;
             const client = createClient(EchoService, transport);
@@ -25,7 +25,7 @@ for (const idempotentOnly of [true, false]) {
                 assert.ok(error instanceof ConnectError);
                 assert.equal(error.code, Code.Unavailable);
                 assert.equal(error.rawMessage, "reply lost");
-                assert.equal(calls, idempotentOnly ? 1 : 2);
+                assert.equal(calls, idempotentOnly === false ? 2 : 1);
                 return { error: { code: error.code, message: error.rawMessage } };
             }
             assert.fail("Expected Unavailable");

@@ -31,8 +31,8 @@ import { MAX_TIMER_MS, requireBoolean, requireConnectCodes, requireFiniteNumber,
  * `maxDelay`. The delays are randomized, so exact values and multipliers are not
  * guaranteed.
  *
- * Set `idempotentOnly: true` to require an explicit protobuf idempotency
- * declaration before retrying. Streaming is skipped by default;
+ * By default only methods marked IDEMPOTENT or NO_SIDE_EFFECTS can be
+ * retried. Streaming is skipped by default;
  * opting in retries opening failures, not errors while consuming an opened stream.
  *
  * `maxRetries` must be a finite number of at least 0 (fractions allowed);
@@ -54,7 +54,6 @@ import { MAX_TIMER_MS, requireBoolean, requireConnectCodes, requireFiniteNumber,
  *   services: [myRoutes],
  *   interceptors: [
  *     createRetryInterceptor({
- *       idempotentOnly: true,
  *       maxRetries: 3,
  *       initialDelay: 200,
  *       maxDelay: 5000,
@@ -73,7 +72,7 @@ export function createRetryInterceptor(options: RetryOptions = {}): Interceptor 
         initialDelay = 200,
         maxDelay = 5000,
         skipStreaming = true,
-        idempotentOnly = false,
+        idempotentOnly = true,
         retryableCodes = [Code.Unavailable, Code.ResourceExhausted],
     } = options;
 

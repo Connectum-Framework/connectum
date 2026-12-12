@@ -158,8 +158,10 @@ export interface RetryOptions {
     /**
      * Only retry methods declaring `idempotency_level = IDEMPOTENT` or
      * `NO_SIDE_EFFECTS` in their protobuf contract. An undeclared method
-     * runs once. This option does not deduplicate requests.
-     * @default false
+     * runs once. Set false only if every method on this chain is safe
+     * to replay independently of the contract. This option does not
+     * deduplicate requests.
+     * @default true
      */
     idempotentOnly?: boolean;
 

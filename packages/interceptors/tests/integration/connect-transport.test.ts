@@ -185,7 +185,7 @@ it("concurrent HTTP/2 cancellations do not retry an opened stream", async () => 
     }
 });
 
-for (const [retry, expected] of [["off", 1], ["legacy", 2], ["idempotentOnly", 1]] as const) {
+for (const [retry, expected] of [["off", 1], ["default", 1], ["bypass", 2]] as const) {
     it(`lost response after processing a unary request (retry: ${retry})`, async (t) => {
         let processed = 0;
         await using server = createServer((req) => {
@@ -202,7 +202,7 @@ for (const [retry, expected] of [["off", 1], ["legacy", 2], ["idempotentOnly", 1
             interceptors.push(createCircuitBreakerInterceptor({ threshold: 1 }), createRetryInterceptor({
                 maxRetries: 1,
                 initialDelay: 1,
-                ...(retry === "idempotentOnly" ? { idempotentOnly: true } : {}),
+                ...(retry === "bypass" ? { idempotentOnly: false } : {}),
             }));
         }
         const client = createClient(StreamingService, createConnectTransport({ baseUrl, httpVersion: "1.1", interceptors }));

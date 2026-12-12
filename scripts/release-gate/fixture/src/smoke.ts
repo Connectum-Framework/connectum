@@ -142,7 +142,7 @@ check("interceptors.createDefaultInterceptors bare = [errorHandler, validation] 
 
 for (const placement of ["server", "client"]) {
     await checkAsync(`contract-based retries on the ${placement} preserve an unmarked write`, async () => {
-        const retry = { idempotentOnly: true, maxRetries: 1, initialDelay: 0 };
+        const retry = { maxRetries: 1, initialDelay: 0 };
         let attempts = 0;
         const greetings: string[] = [];
         function reply(message: string) {
