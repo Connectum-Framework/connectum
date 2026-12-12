@@ -55,8 +55,9 @@ function scoped(scope: string, name: string): string {
  *
  * @param options.files - Every file to expose, including all imports.
  * @param options.services - Full names of the services `list_services` returns.
+ * @param options.rejectConflicts - Reject ambiguous lookups when adding external descriptors.
  */
-export function createDescriptorPool(options: { files: ReadonlyArray<FileDescriptorProto>; services: ReadonlyArray<string> }): DescriptorPool {
+export function createDescriptorPool(options: { files: ReadonlyArray<FileDescriptorProto>; services: ReadonlyArray<string>; rejectConflicts?: boolean }): DescriptorPool {
     const files = new Map<string, PoolFile>();
     const symbols = new Map<string, PoolFile>();
     const messageTypes = new Set<string>();
@@ -74,11 +75,12 @@ export function createDescriptorPool(options: { files: ReadonlyArray<FileDescrip
         };
         files.set(file.name, file);
 
-        // A valid descriptor pool has no duplicate full names; keep the first
-        // declaration if an invalid one does.
         const declare = (symbol: string): void => {
-            if (!symbols.has(symbol)) {
+            const previous = symbols.get(symbol);
+            if (!previous) {
                 symbols.set(symbol, file);
+            } else if (options.rejectConflicts) {
+                throw new Error(`Reflection: duplicate symbol "${symbol}" in "${previous.name}" and "${file.name}"`);
             }
         };
         const declareExtension = (extension: FieldDescriptorProto, scope: string): void => {
@@ -91,8 +93,11 @@ export function createDescriptorPool(options: { files: ReadonlyArray<FileDescrip
                 numbers = new Map();
                 extensions.set(extendee, numbers);
             }
-            if (!numbers.has(extension.number)) {
+            const previous = numbers.get(extension.number);
+            if (!previous) {
                 numbers.set(extension.number, file);
+            } else if (options.rejectConflicts) {
+                throw new Error(`Reflection: duplicate extension ${extension.number} of "${extendee}" in "${previous.name}" and "${file.name}"`);
             }
         };
         const declareEnum = (enumType: EnumDescriptorProto, scope: string): void => {

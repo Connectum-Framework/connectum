@@ -16,8 +16,10 @@
  */
 
 import assert from "node:assert";
+import { execFileSync } from "node:child_process";
 import { after, before, describe, it } from "node:test";
-import { create, equals, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { fileURLToPath } from "node:url";
+import { create, equals, fromBinary, getExtension, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import { createClient, type Transport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -39,6 +41,7 @@ import { Reflection } from "../../src/Reflection.ts";
 import { collectFileProtos } from "../../src/utils.ts";
 import { MetaSchema } from "../fixtures/fixture/v1/common_pb.ts";
 import { MountedService } from "../fixtures/fixture/v1/multi_pb.ts";
+import { audit } from "../fixtures/fixture/v1/options_pb.ts";
 import { FixtureService, file_fixture_v1_service } from "../fixtures/fixture/v1/service_pb.ts";
 
 type RequestInit = MessageInitShape<typeof ServerReflectionRequestSchema>;
@@ -344,6 +347,98 @@ describe("gRPC Server Reflection conformance", () => {
             v1.map((r) => toBinary(ServerReflectionResponseSchema, r)),
         );
     });
+});
+
+it("rejects a stale descriptor before listening", async () => {
+    const stale = { ...FixtureService.file, proto: { ...FixtureService.file.proto, service: [] } };
+    const server = createServer({ services: [fixtureService], port: 0, protocols: [Reflection({ files: [stale] })], interceptors: [], allowHTTP1: false });
+    try {
+        await assert.rejects(server.start(), /conflicting definitions of "fixture\/v1\/service.proto"/);
+        assert.equal(server.isRunning, false);
+    } finally {
+        if (server.isRunning) await server.stop();
+    }
+});
+
+it("serves extra files and their imports without mounting their services", async () => {
+    const files = [FixtureService.file];
+    const protocol = Reflection({ files });
+    files.length = 0;
+    const server = createServer({ services: [], port: 0, protocols: [protocol], interceptors: [], allowHTTP1: false });
+    await server.start();
+    try {
+        const [listing, byExtension, byName, bySymbol] = await session(createLocalTransport(server), "v1", [
+            { messageRequest: { case: "listServices", value: "" } },
+            { messageRequest: { case: "fileContainingExtension", value: { containingType: "google.protobuf.MethodOptions", extensionNumber: 50001 } } },
+            { messageRequest: { case: "fileByFilename", value: OPTIONS_FILE } },
+            { messageRequest: { case: "fileContainingSymbol", value: "fixture.v1.audit" } },
+        ]);
+        assert.ok(listing && byExtension && byName && bySymbol);
+        assert.strictEqual(listing.messageResponse.case, "listServicesResponse");
+        assert.deepStrictEqual(listing.messageResponse.value.service, []);
+        assert.deepStrictEqual(fileNames(byExtension), [OPTIONS_FILE, "google/protobuf/descriptor.proto"]);
+        assert.deepStrictEqual(fileNames(byName), [OPTIONS_FILE]);
+        assert.deepStrictEqual(fileNames(bySymbol), [OPTIONS_FILE]);
+    } finally {
+        await server.stop();
+    }
+});
+
+describe("explicit reflection sources", () => {
+    let server: Server;
+    let baseUrl: string;
+
+    before(async () => {
+        const buf = fileURLToPath(new URL("../../node_modules/.bin/buf", import.meta.url));
+        const fixtures = fileURLToPath(new URL("../fixtures", import.meta.url));
+        const image = execFileSync(buf, ["build", fixtures, "-o", "-"]);
+        const protocol = Reflection({ fileDescriptorSet: image, files: [FixtureService.file] });
+        image.fill(0);
+        server = createServer({ services: [fixtureService], port: 0, protocols: [protocol], interceptors: [], allowHTTP1: false });
+        await server.start();
+        assert.ok(server.address?.port);
+        baseUrl = `http://localhost:${server.address.port}`;
+    });
+
+    after(async () => {
+        await server?.stop();
+    });
+
+    const transports = {
+        http: () => createGrpcTransport({ baseUrl }),
+        "in-process": () => createLocalTransport(server),
+    };
+
+    for (const version of ["v1", "v1alpha"] as const) {
+        for (const [name, transport] of Object.entries(transports)) {
+            it(`${version} over ${name} preserves comments, custom options and the mounted list`, async () => {
+                const [listing, map, service, independent] = await session(transport(), version, [
+                    { messageRequest: { case: "listServices", value: "" } },
+                    { messageRequest: { case: "fileContainingSymbol", value: "fixture.v1.Meta.LabelsEntry" } },
+                    { messageRequest: { case: "fileByFilename", value: SERVICE_FILE } },
+                    { messageRequest: { case: "fileContainingSymbol", value: "fixture.v1.UnmountedPeerService" } },
+                ]);
+                assert.ok(listing && map && service && independent);
+                assert.strictEqual(listing.messageResponse.case, "listServicesResponse");
+                assert.deepStrictEqual(listing.messageResponse.value.service.map(item => item.name), ["fixture.v1.FixtureService"]);
+                const common = descriptors(map);
+                assert.deepStrictEqual(common.map(file => file.name), [COMMON_FILE, "google/protobuf/empty.proto", "google/protobuf/timestamp.proto"]);
+                assert.ok(common[0]?.sourceCodeInfo?.location.some(location => location.leadingComments.includes("Synthesizes the map-entry message")));
+                assert.strictEqual(common[0]?.$unknown, undefined);
+                const remaining = descriptors(service);
+                assert.deepStrictEqual(remaining.map(file => file.name), [SERVICE_FILE, LEGACY_FILE, OPTIONS_FILE, "google/protobuf/descriptor.proto"]);
+                const options = remaining[0]?.service[0]?.method[0]?.options;
+                assert.ok(options);
+                assert.equal(getExtension(options, audit), "read");
+                assert.deepStrictEqual(descriptors(independent).map(file => file.name), ["fixture/v1/multi.proto"]);
+            });
+        }
+    }
+
+    function descriptors(response: ServerReflectionResponse) {
+        assert.strictEqual(response.messageResponse.case, "fileDescriptorResponse");
+        return response.messageResponse.value.fileDescriptorProto.map(bytes => fromBinary(FileDescriptorProtoSchema, bytes));
+    }
 });
 
 // A file that declares two services, of which only one is mounted: the

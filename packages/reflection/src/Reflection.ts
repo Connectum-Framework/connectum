@@ -16,6 +16,7 @@ import { file_grpc_reflection_v1_reflection } from "#gen/grpc/reflection/v1/refl
 // biome-ignore lint/suspicious/noDeprecatedImports: the v1alpha reflection service is deprecated upstream but still served on purpose, so its schema is described like the others.
 import { file_grpc_reflection_v1alpha_reflection } from "#gen/grpc/reflection/v1alpha/reflection_pb.js";
 import { createDescriptorPool, type DescriptorPool } from "./descriptorPool.ts";
+import { mergeSources, type ReflectionOptions, snapshotSources } from "./descriptorSources.ts";
 import { REFLECTION_SERVICES, registerServerReflection } from "./serverReflection.ts";
 import { collectFileProtos } from "./utils.ts";
 
@@ -45,6 +46,11 @@ import { collectFileProtos } from "./utils.ts";
  * back to the services registered before the wrapper, as it did before the
  * hook existed.
  *
+ * @param options - Extra files or a binary descriptor set. A matching set adds
+ * source comments to the server's definitions. Only publish material that
+ * every reflection client may read. Extra services are never mounted or listed.
+ * @throws If the set is invalid or the configured files disagree. Conflicts
+ * with mounted schemas are detected when the server builds its descriptor pool.
  * @returns ProtocolRegistration for server reflection
  *
  * @example
@@ -61,7 +67,8 @@ import { collectFileProtos } from "./utils.ts";
  * // Now clients can discover services via gRPC reflection
  * ```
  */
-export function Reflection(): ProtocolRegistration {
+export function Reflection(options: ReflectionOptions = {}): ProtocolRegistration {
+    const extra = snapshotSources(options);
     // Replaced by `setup` and `ready`. The default is the "never set up" answer,
     // so `register` and a request that bypassed it fail the same way.
     const notSetUp = (): never => {
@@ -80,7 +87,8 @@ export function Reflection(): ProtocolRegistration {
             // may not be in the snapshot (`setup` takes it before they register). Their
             // files are added so that a client can describe the reflection service it is
             // talking to; the listing still leaves them out.
-            files: collectFileProtos([...context.registry, file_grpc_reflection_v1_reflection, file_grpc_reflection_v1alpha_reflection]),
+            files: mergeSources(collectFileProtos([...context.registry, file_grpc_reflection_v1_reflection, file_grpc_reflection_v1alpha_reflection]), extra),
+            rejectConflicts: extra.length > 0,
             services: context.services.map((service) => service.typeName).filter((typeName) => !ownTypeNames.has(typeName)),
         });
     }

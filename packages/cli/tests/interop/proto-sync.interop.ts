@@ -11,8 +11,8 @@
  *   the CLI losing, duplicating or re-encoding a file.
  * - `buf generate` from the fixture sources. Code the CLI generates from the
  *   running server must equal code generated from the .proto files the server
- *   was built from. The sources are compiled with `--exclude-source-info`
- *   because reflection descriptors carry no comments.
+ *   was built from. Only the server configured with a descriptor set has
+ *   the original source comments.
  *
  * Not part of `pnpm test`: it needs Docker, the tools image and a build of the
  * CLI. Run from the repository root, then from this package:
@@ -93,6 +93,7 @@ describe("connectum proto sync with a running server", () => {
     let server: Server;
     let address: string;
     let workDir: string;
+    let template: string;
     let grpcurlFiles: ReturnType<typeof readFileDescriptorSet>;
 
     before(async () => {
@@ -109,6 +110,8 @@ describe("connectum proto sync with a running server", () => {
 
         mkdirSync(join(repositoryRoot, ".tmp"), { recursive: true });
         workDir = mkdtempSync(join(repositoryRoot, ".tmp", "interop-cli-"));
+        template = join(workDir, "buf.gen.yaml");
+        writeFileSync(template, ["version: v2", "plugins:", "  - local: protoc-gen-es", "    out: .", "    opt: target=ts", ""].join("\n"));
 
         // `describe` without a symbol walks every listed service; -protoset-out
         // writes each file it needed, with its imports, as a FileDescriptorSet.
@@ -158,10 +161,38 @@ describe("connectum proto sync with a running server", () => {
         }
     });
 
-    it("generates the same code from the server as buf generates from the sources", async () => {
-        const template = join(workDir, "buf.gen.yaml");
-        writeFileSync(template, ["version: v2", "plugins:", "  - local: protoc-gen-es", "    out: .", "    opt: target=ts", ""].join("\n"));
+    it("preserves source comments without generating unrelated services from the supplied image", async () => {
+        const image = join(workDir, "comments.binpb");
+        const env = { ...process.env, PATH: toolPath };
+        await run("buf", ["build", fixturesDir, "--as-file-descriptor-set", "--output", image], { env });
+        const documented = createServer({
+            services: [mountedService],
+            port: 0,
+            protocols: [Reflection({ fileDescriptorSet: readFileSync(image) })],
+            interceptors: [],
+            allowHTTP1: false,
+        });
+        await documented.start();
+        try {
+            assert.ok(documented.address?.port);
+            const actual = join(workDir, "documented");
+            const expected = join(workDir, "original");
+            await cli("proto", "sync", "--from", `127.0.0.1:${documented.address.port}`, "--out", actual, "--template", template);
+            await run("buf", ["generate", image, "--template", template, "--output", expected], { env });
+            const file = "fixture/v1/multi_pb.ts";
+            const generated = readFileSync(join(actual, file), "utf8");
+            assert.match(generated, /Two services in one file/);
+            assert.strictEqual(generated, readFileSync(join(expected, file), "utf8"));
+            assert.deepStrictEqual(
+                listFiles(actual).filter((name) => name.startsWith("fixture/")),
+                [file],
+            );
+        } finally {
+            await documented.stop();
+        }
+    });
 
+    it("generates the same code from the server as buf generates from the sources", async () => {
         const fromServer = join(workDir, "from-server");
         await cli("proto", "sync", "--from", address, "--out", fromServer, "--template", template);
 
