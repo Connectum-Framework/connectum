@@ -31,6 +31,22 @@ function extractPackageName(typeName: string): string {
     return lastDot > 0 ? typeName.substring(0, lastDot) : typeName;
 }
 
+// Node accepts unsigned delays in AbortSignal.timeout but truncates overflowing timers to 1 ms.
+function longHandlerTimeout(duration: number) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = (remaining: number): void => {
+        const delay = Math.min(remaining, MAX_TIMER_DELAY_MS);
+        timer = setTimeout(() => {
+            if (remaining > delay) schedule(remaining - delay);
+            else controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+        }, delay);
+        timer.unref();
+    };
+    schedule(duration);
+    return { signal: controller.signal, cancel: () => clearTimeout(timer) };
+}
+
 /**
  * Derive a service identifier from registered proto service type names.
  *
@@ -72,8 +88,7 @@ export function deriveServiceName(serviceNames: readonly string[]): string | und
 export function createEventBus(options: EventBusOptions): EventBus & EventBusLike {
     const { adapter, routes = [], group, middleware: mwConfig } = options;
     const handlerTimeout = options.handlerTimeout === undefined ? 30_000 : options.handlerTimeout;
-    // Evaluated by `AbortSignal.timeout()` on every delivery, so a value it refuses would fail each
-    // delivery before the handler runs, and 0 would abort every signal at once.
+    // Validate before the first delivery so a bad timeout cannot fail every handler.
     assertNumberOption({
         owner: "createEventBus",
         name: "handlerTimeout",
@@ -139,7 +154,7 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
     // so both share the one promise. It never rejects.
     let receptionEnded: Promise<unknown> | null = null;
     const endReception = (): Promise<unknown> => {
-        receptionEnded ??= Promise.allSettled(subscriptions.map((sub) => sub.unsubscribe()));
+        receptionEnded ??= Promise.allSettled(subscriptions.map(async (sub) => sub.unsubscribe()));
         return receptionEnded;
     };
     let removeAbortListener: (() => void) | undefined;
@@ -317,8 +332,8 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                                     return;
                                 }
 
-                                // Compose per-event signal: timeout + optional server shutdown + drain (C-2, M-5)
-                                const signals: AbortSignal[] = [AbortSignal.timeout(handlerTimeout), drainController.signal];
+                                const longTimeout = handlerTimeout > MAX_TIMER_DELAY_MS ? longHandlerTimeout(handlerTimeout) : undefined;
+                                const signals: AbortSignal[] = [longTimeout?.signal ?? AbortSignal.timeout(handlerTimeout), drainController.signal];
                                 if (shutdownSignal) signals.push(shutdownSignal);
                                 const eventSignal = AbortSignal.any(signals);
 
@@ -373,6 +388,7 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                                         completed = true;
                                     } finally {
                                         alive = false;
+                                        longTimeout?.cancel();
                                         // Auto-ack fallback for backward compatibility (C-1)
                                         if (!settled && completed) {
                                             try {
@@ -403,12 +419,17 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                 } catch (error) {
                     removeAbortListener?.();
                     removeAbortListener = undefined;
-                    await Promise.allSettled(subscriptions.map((sub) => sub.unsubscribe()));
+                    await endReception();
+                    receptionEnded = null;
                     subscriptions.length = 0;
                     // The caller needs the error that made start() fail. A disconnect that fails
                     // while rolling back is secondary and must not replace it, as the failed
                     // unsubscribes above do not.
-                    await adapter.disconnect().catch(() => undefined);
+                    try {
+                        await adapter.disconnect();
+                    } catch {
+                        // Preserve the startup error even if the adapter threw synchronously.
+                    }
                     throw error;
                 } finally {
                     starting = false;

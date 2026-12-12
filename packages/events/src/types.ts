@@ -464,8 +464,8 @@ export interface EventBusOptions {
      * Each event handler invocation gets an AbortSignal that fires after
      * this duration. Default: 30000 (30 seconds).
      *
-     * Must be an integer from 1 to 4294967295 (the range `AbortSignal.timeout()` accepts, and `0`
-     * would abort every signal before the handler runs). Anything else (`NaN`, negative, `0`,
+     * Must be an integer from 1 to 4294967295. The bus schedules intervals above 2147483647 ms
+     * in parts to avoid timer overflow. Anything else (`NaN`, negative, `0`,
      * fractional, `Infinity`, a non-number) makes `createEventBus` throw a `RangeError` or
      * `TypeError` naming the option.
      */
@@ -568,7 +568,7 @@ export interface EventBus {
      *
      * An optional `signal` can be passed for graceful shutdown.
      * If provided, it **overrides** the construction-time `EventBusOptions.signal`.
-     * The active signal is then composed with `AbortSignal.timeout(handlerTimeout)`
+     * The active signal is then composed with the per-event timeout and drain signals
      * via `AbortSignal.any()` for each event handler invocation, so either
      * shutdown or per-event timeout will abort in-flight processing.
      */

@@ -265,7 +265,28 @@ describe("createServer", () => {
             assert.strictEqual(server.state, ServerState.RUNNING);
         });
 
-        it("should handle concurrent stop() calls by returning same promise", async () => {
+        for (const fails of [false, true]) {
+            it(`joins shutdown from both synchronous listeners when the hook ${fails ? "fails" : "succeeds"}`, async () => {
+                const server = createServer({ services: [createMockService()], port: 0 });
+                servers.push(server);
+                const failure = new Error("shutdown hook failed");
+                const hook = mock.fn(async () => {
+                    if (fails) throw failure;
+                });
+                server.onShutdown("once", hook);
+                await server.start();
+                const nested: Promise<void>[] = [];
+                server.on("stopping", () => nested.push(server.stop()));
+                server.shutdownSignal.addEventListener("abort", () => nested.push(server.stop()), { once: true });
+                const outer = server.stop();
+                const [initial, ...joined] = await Promise.allSettled([outer, ...nested]);
+                assert.equal(initial?.status, fails ? "rejected" : "fulfilled");
+                assert.deepStrictEqual(joined, [initial, initial]);
+                assert.equal(hook.mock.calls.length, 1);
+            });
+        }
+
+        it("runs a single shutdown for concurrent stop calls", async () => {
             const service = createMockService();
 
             const server = createServer({
@@ -292,8 +313,6 @@ describe("createServer", () => {
 
             assert.strictEqual(server.state, ServerState.STOPPED);
             assert.strictEqual(server.isRunning, false);
-            // "Concurrent calls return the same Promise": one shutdown serves both
-            // callers, so the sequence ran once, not twice.
             assert.deepStrictEqual(events, ["stopping", "stop"]);
             assert.strictEqual(hook.mock.calls.length, 1);
         });

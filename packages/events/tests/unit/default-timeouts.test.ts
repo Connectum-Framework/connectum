@@ -35,8 +35,8 @@ const rawEvent = (): RawEvent => ({
 /** Lets promise continuations and zero-delay native callbacks run; `setImmediate` is not part of the virtual clock. */
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-/** A bus whose single handler records its signal and never finishes on its own. */
-function makeBus(options: Pick<EventBusOptions, "drainTimeout" | "handlerTimeout"> = {}) {
+/** The handler exposes its signal and by default waits for cancellation. */
+function makeBus(options: Pick<EventBusOptions, "drainTimeout" | "handlerTimeout"> = {}, completeImmediately = false) {
     let wrapped: RawEventHandler | null = null;
     let signal: AbortSignal | undefined;
     const adapter: EventAdapter = {
@@ -57,6 +57,7 @@ function makeBus(options: Pick<EventBusOptions, "drainTimeout" | "handlerTimeout
                 router.service(fakeService, {
                     simpleEvent: (_msg: unknown, ctx: { signal: AbortSignal }) => {
                         signal = ctx.signal;
+                        if (completeImmediately) return Promise.resolve();
                         return new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
                     },
                     // biome-ignore lint/suspicious/noExplicitAny: route map against a fake descriptor
@@ -84,6 +85,63 @@ describe("default time budgets of the event bus", { skip: SKIP_WITHOUT_MOCKS }, 
         mock.timers.reset();
         mock.restoreAll();
     });
+
+    it("releases the long timer after an early return", async () => {
+        mock.timers.enable({ apis: ["setTimeout"] });
+        const harness = makeBus({ handlerTimeout: 2 ** 31 }, true);
+        await harness.bus.start();
+        await harness.deliver();
+        mock.timers.tick(2 ** 31 - 1);
+        mock.timers.tick(1);
+        assert.equal(harness.handlerSignal()?.aborted, false);
+        await harness.bus.stop();
+    });
+
+    it("does not overflow a native timer during delivery at the maximum timeout", async () => {
+        const warnings: string[] = [];
+        const record = (warning: Error) => {
+            if (warning.name === "TimeoutOverflowWarning") warnings.push(warning.message);
+        };
+        const harness = makeBus({ handlerTimeout: 2 ** 32 - 1, drainTimeout: 0 });
+        await harness.bus.start();
+        process.on("warning", record);
+        const delivered = harness.deliver();
+        try {
+            await settle();
+            assert.deepEqual(warnings, []);
+            assert.equal(harness.handlerSignal()?.aborted, false);
+        } finally {
+            process.off("warning", record);
+            await harness.bus.stop();
+            await delivered;
+        }
+        assert.equal(harness.handlerSignal()?.reason, "Drain timeout exceeded");
+    });
+
+    for (const duration of [2 ** 31, 2 ** 32 - 1]) {
+        it(`honours a handler timeout of ${duration} ms across timer boundaries`, async () => {
+            mock.timers.enable({ apis: ["setTimeout", "Date"] });
+            const harness = makeBus({ handlerTimeout: duration, drainTimeout: 0 });
+            await harness.bus.start();
+            const delivered = harness.deliver();
+            try {
+                await settle();
+                const signal = harness.handlerSignal();
+                assert.ok(signal);
+                const limit = 2 ** 31 - 1;
+                mock.timers.tick(limit);
+                assert.equal(signal.aborted, false);
+                if (duration > limit + 1) mock.timers.tick(limit);
+                assert.equal(signal.aborted, false);
+                mock.timers.tick(1);
+                assert.equal(signal.aborted, true);
+                assert.equal(signal.reason.name, "TimeoutError");
+            } finally {
+                await harness.bus.stop();
+                await delivered;
+            }
+        });
+    }
 
     it("drainTimeout defaults to 30 000 ms: a running handler is aborted exactly when that budget is spent", async () => {
         mock.timers.enable({ apis: ["setTimeout", "Date"] });
