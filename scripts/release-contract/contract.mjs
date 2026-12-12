@@ -92,6 +92,7 @@ export function exerciseChangesetsVersion(options) {
     const root = mkdtempSync(join(tmpdir(), "connectum-changesets-contract-"));
     try {
         writeJson(join(root, "package.json"), { private: true, packageManager: "pnpm@11.0.4" });
+        writeJson(join(root, "biome.json"), {});
         writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
         writeJson(join(root, "packages/a/package.json"), { name: "@connectum/a", version: "1.0.0" });
         writeJson(join(root, "packages/b/package.json"), { name: "@connectum/b", version: "1.0.0" });
@@ -107,7 +108,15 @@ export function exerciseChangesetsVersion(options) {
             ignore: [],
         });
         writeFileSync(join(root, ".changeset/runtime-contract.md"), '---\n"@connectum/a": minor\n---\n\nValidate the disposable version plan.\n');
-        execFileSync(process.execPath, [options.cliPath, "version"], { cwd: root, stdio: "pipe" });
+        const version = () => {
+            try {
+                execFileSync(process.execPath, [options.cliPath, "version"], { cwd: root, encoding: "utf8" });
+            } catch (error) {
+                // Changesets reports failed formatter commands on stdout.
+                throw new Error([error.message, error.stdout, error.stderr].filter(Boolean).join("\n"), { cause: error });
+            }
+        };
+        version();
 
         const a = JSON.parse(readFileSync(join(root, "packages/a/package.json"), "utf8"));
         const b = JSON.parse(readFileSync(join(root, "packages/b/package.json"), "utf8"));
@@ -115,6 +124,11 @@ export function exerciseChangesetsVersion(options) {
         assert.equal(b.version, "1.1.0", "unchanged fixed-group package must receive the same version");
         assert.match(readFileSync(join(root, "packages/a/CHANGELOG.md"), "utf8"), /disposable version plan/i);
         assert.match(readFileSync(join(root, "packages/b/CHANGELOG.md"), "utf8"), /## 1\.1\.0/);
+
+        // Changesets sends only Markdown to Biome. A broken config makes a skipped invocation observable.
+        writeJson(join(root, "biome.json"), { formatter: { enabled: "invalid" } });
+        writeFileSync(join(root, ".changeset/formatter-contract.md"), '---\n"@connectum/a": patch\n---\n\nCheck formatter error propagation.\n');
+        assert.throws(version, /pnpm exec biome format/, "version must invoke the local Biome executable and propagate formatter errors");
         return { versions: [a.version, b.version] };
     } finally {
         rmSync(root, { recursive: true, force: true });
