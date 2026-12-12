@@ -28,7 +28,18 @@ function consumerFailing(failures: number, error: () => Error = unknownTopic) {
     };
 }
 
-const fastWait = { timeoutMs: 400, pollMs: 5 };
+const fastWait = { timeoutMs: 400, pollMs: 1 };
+
+// Only the broker replies advance the deadline. A busy runner can pause between any two replies.
+async function withBrokerClock(calls: unknown[], run: () => Promise<void>): Promise<void> {
+    const original = Date.now;
+    Date.now = () => calls.length * 100;
+    try {
+        await run();
+    } finally {
+        Date.now = original;
+    }
+}
 
 describe("subscribeToTopics", () => {
     it("subscribes at once when the topics exist", async () => {
@@ -39,8 +50,8 @@ describe("subscribeToTopics", () => {
 
     it("asks again while the broker creates the topic when auto-creation is allowed", async () => {
         const { consumer, calls } = consumerFailing(3);
-        await subscribeToTopics({ consumer, topics: ["orders.created"], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait });
-        assert.equal(calls.length, 4);
+        await withBrokerClock(calls, () => subscribeToTopics({ consumer, topics: ["orders.created"], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait }));
+        assert.deepEqual(calls, Array.from({ length: 4 }, () => ({ topics: ["orders.created"], fromBeginning: false })));
     });
 
     it("fails at once, naming the topic and the option, when auto-creation is not allowed", async () => {
@@ -56,8 +67,10 @@ describe("subscribeToTopics", () => {
     });
 
     it("gives up when the topic does not appear in time, and says the broker did not create it", async () => {
-        const { consumer, calls } = consumerFailing(Number.POSITIVE_INFINITY);
-        await assert.rejects(subscribeToTopics({ consumer, topics: ["a", "b", /^c\./], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait }), (err: unknown) => {
+        // A fifth attempt would succeed and expose a retry beyond the deadline.
+        const { consumer, calls } = consumerFailing(4);
+        const subscribe = () => subscribeToTopics({ consumer, topics: ["a", "b", /^c\./], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait });
+        await assert.rejects(withBrokerClock(calls, subscribe), (err: unknown) => {
             assert.ok(err instanceof Error);
             assert.match(err.message, /topic "a", "b"/);
             assert.doesNotMatch(err.message, /\^c/);
@@ -65,7 +78,7 @@ describe("subscribeToTopics", () => {
             assert.match(err.message, /auto\.create\.topics\.enable/);
             return true;
         });
-        assert.ok(calls.length > 2, "it kept asking until the deadline");
+        assert.equal(calls.length, 4, "the fourth refusal reaches the deadline");
     });
 
     it("does not retry or rename any other failure", async () => {
@@ -78,7 +91,7 @@ describe("subscribeToTopics", () => {
     it("recognises the unknown-topic answer inside the client's retry wrapper", async () => {
         const wrapped = () => Object.assign(new Error("wrapped", { cause: unknownTopic() }), { name: "KafkaJSNumberOfRetriesExceeded" });
         const { consumer, calls } = consumerFailing(1, wrapped);
-        await subscribeToTopics({ consumer, topics: ["a"], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait });
+        await withBrokerClock(calls, () => subscribeToTopics({ consumer, topics: ["a"], fromBeginning: false, allowAutoTopicCreation: true, wait: fastWait }));
         assert.equal(calls.length, 2);
     });
 });

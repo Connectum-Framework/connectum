@@ -33,6 +33,7 @@ describe("Healthcheck", () => {
 	it("should not have httpHandler by default or when httpEnabled is false", () => {
 		assert.strictEqual(Healthcheck().httpHandler, undefined);
 		assert.strictEqual(Healthcheck({}).httpHandler, undefined);
+		assert.strictEqual(Healthcheck({ httpEnabled: undefined } as never).httpHandler, undefined);
 		assert.strictEqual(Healthcheck({ httpEnabled: false }).httpHandler, undefined);
 	});
 

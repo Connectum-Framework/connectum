@@ -265,38 +265,6 @@ describe("proto-sync unit tests", () => {
 				);
 			}
 		});
-
-		it("should NOT call fetchFileDescriptorSetBinary in dry-run mode", async () => {
-			await captureConsoleLog(async () => {
-				await executeProtoSync({
-					from: "http://localhost:5000",
-					out: "./gen",
-					dryRun: true,
-				});
-			});
-
-			assert.strictEqual(
-				mockFetchFileDescriptorSetBinary.mock.calls.length,
-				0,
-				"fetchFileDescriptorSetBinary should not be called in dry-run mode",
-			);
-		});
-
-		it("should NOT call execFileSync in dry-run mode", async () => {
-			await captureConsoleLog(async () => {
-				await executeProtoSync({
-					from: "http://localhost:5000",
-					out: "./gen",
-					dryRun: true,
-				});
-			});
-
-			assert.strictEqual(
-				mockExecFileSync.mock.calls.length,
-				0,
-				"execFileSync should not be called in dry-run mode",
-			);
-		});
 	});
 
 	// -----------------------------------------------------------------------
@@ -769,6 +737,8 @@ describe("proto-sync unit tests", () => {
 				"Should NOT call fetchFileDescriptorSetBinary",
 			);
 			assert.strictEqual(mockExecFileSync.mock.calls.length, 0, "Should NOT call execFileSync");
+			assert.strictEqual(mockMkdtempSync.mock.calls.length, 0, "dry-run must not create temporary directories");
+			assert.strictEqual(mockWriteFileSync.mock.calls.length, 0, "dry-run must not write descriptors");
 		});
 
 		it("should route to full sync when dryRun is false", async () => {

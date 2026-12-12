@@ -503,24 +503,19 @@ describe("span lifetime of a traced thenable", () => {
                 const work = makeTraced(() => {
                     span = activeSpan();
                     return {
-                        then(resolve: (value: string) => void) {
-                            const tick = setInterval(() => recordingWhileWorking.push(span?.isRecording() ?? false), 5);
-                            setTimeout(() => {
-                                clearInterval(tick);
+                        async then(resolve: (value: string) => void) {
+                            for (let turn = 0; turn < 3; turn++) {
+                                await nextImmediate();
                                 recordingWhileWorking.push(span?.isRecording() ?? false);
-                                resolve("done");
-                            }, 40);
+                            }
+                            resolve("done");
                         },
                     };
                 });
                 await observe(async () => {
                     await work();
                 });
-                assert.ok(recordingWhileWorking.length >= 3, "the work was sampled several times");
-                assert.ok(
-                    recordingWhileWorking.every((recording) => recording),
-                    "the span is open at every sample, including the last one before the work completes",
-                );
+                assert.deepStrictEqual(recordingWhileWorking, [true, true, true], "the span stays open through the last turn before resolution");
                 assert.strictEqual(span?.isRecording(), false);
             });
 

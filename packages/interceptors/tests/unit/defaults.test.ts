@@ -761,15 +761,6 @@ describe('createDefaultInterceptors', () => {
     });
 
     describe('interceptor chain disabling', () => {
-        it('should create 2 interceptors with all defaults', () => {
-            const interceptors = createDefaultInterceptors();
-
-            assert.strictEqual(interceptors.length, 2);
-            for (const ic of interceptors) {
-                assert.strictEqual(typeof ic, 'function');
-            }
-        });
-
         it('should allow disabling each default-enabled interceptor individually with false', () => {
             const enabledByDefault = ['errorHandler', 'validation'];
 

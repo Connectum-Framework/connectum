@@ -62,10 +62,4 @@ describe("Healthcheck() httpEnabled", () => {
             );
         });
     }
-
-    it("accepts true, false and undefined", () => {
-        assert.ok(Healthcheck({ httpEnabled: true }).httpHandler);
-        assert.strictEqual(Healthcheck({ httpEnabled: false }).httpHandler, undefined);
-        assert.strictEqual(Healthcheck({ httpEnabled: undefined } as never).httpHandler, undefined);
-    });
 });

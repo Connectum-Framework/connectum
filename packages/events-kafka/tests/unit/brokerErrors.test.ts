@@ -72,7 +72,8 @@ describe("explainConnectionError", () => {
 describe("KafkaAdapter connect() to an unreachable broker", () => {
     it("rejects with a message that names why and which address, whatever the host name resolves to", async () => {
         const port = await closedPort();
-        const adapter = KafkaAdapter({ brokers: [`localhost:${port}`], logLevel: "nothing", retry: { retries: 0 } });
+        // Give localhost resolution time to finish under load. A timeout is a different failure from a refused socket.
+        const adapter = KafkaAdapter({ brokers: [`localhost:${port}`], logLevel: "nothing", connectionTimeout: 10_000, retry: { retries: 0 } });
         await assert.rejects(adapter.connect(), (err: unknown) => {
             assert.ok(err instanceof Error);
             assert.match(err.message, /^Connection error: \S/, `empty reason: ${JSON.stringify(err.message)}`);
