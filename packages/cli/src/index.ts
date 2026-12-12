@@ -6,6 +6,7 @@
  * Commands:
  * - connectum init                 -- Scaffold a new Connectum project
  * - connectum contract describe    -- Inspect RPC options and their origins
+ * - connectum contract check-deployment -- Compare a selected service with a running instance
  * - connectum proto sync           -- Sync proto types from a running server via reflection
  * - connectum generate service     -- Scaffold a service with empty handlers
  *

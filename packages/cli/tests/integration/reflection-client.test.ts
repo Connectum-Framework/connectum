@@ -19,14 +19,17 @@ import assert from "node:assert";
 import { createHash } from "node:crypto";
 import type { Http2Server } from "node:http2";
 import { after, before, describe, it } from "node:test";
-import { create } from "@bufbuild/protobuf";
+import { clone, create, createFileRegistry, type DescFile, setExtension } from "@bufbuild/protobuf";
+import { FileDescriptorSetSchema, MethodOptionsSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import type { ProtocolRegistration, Server } from "@connectum/core";
 import { createServer, defineService } from "@connectum/core";
 import { Healthcheck } from "@connectum/healthcheck";
 import { Reflection } from "@connectum/reflection";
+import { MethodAuthSchema, method_auth } from "../../../auth/src/proto/index.ts";
 import { MetaSchema } from "../../../reflection/tests/fixtures/fixture/v1/common_pb.ts";
 import { FixtureService } from "../../../reflection/tests/fixtures/fixture/v1/service_pb.ts";
+import { compareDeployment } from "../../src/contract/deployment.ts";
 import { fetchFileDescriptorSetBinary, fetchReflectionData } from "../../src/utils/reflection.ts";
 import { close, listen, neverEndingStreamServer, twoResponsesServer } from "../helpers/reflectionServers.ts";
 
@@ -144,6 +147,20 @@ async function startServer(protocols: ProtocolRegistration[]): Promise<{ server:
     return { server, url: `http://localhost:${port}` };
 }
 
+function releaseFixture() {
+    const files = new Set<DescFile>();
+    function collect(file: DescFile) {
+        if (files.has(file)) return;
+        for (const dependency of file.dependencies) collect(dependency);
+        files.add(file);
+    }
+    collect(FixtureService.file);
+    const set = clone(FileDescriptorSetSchema, create(FileDescriptorSetSchema, { file: [...files].map((file) => file.proto) }));
+    const service = set.file.find((file) => file.name === "fixture/v1/service.proto")?.service[0];
+    assert.ok(service);
+    return { service, registry: () => createFileRegistry(set) };
+}
+
 describe("CLI reflection client output", () => {
     let v1: { server: Server; url: string };
     let v1alphaOnly: { server: Server; url: string };
@@ -160,6 +177,49 @@ describe("CLI reflection client output", () => {
         await v1?.server.stop();
         await v1alphaOnly?.server.stop();
         await withoutImports?.server.stop();
+    });
+
+    it("compares the release independently of RPC order, protocol version and unrelated services", async () => {
+        const release = releaseFixture();
+        release.service.method.reverse();
+        for (const instance of [v1, v1alphaOnly]) {
+            const target = await fetchReflectionData(instance.url);
+            assert.deepStrictEqual(compareDeployment(release.registry(), target, FixtureService.typeName), []);
+            assert.deepStrictEqual(compareDeployment(release.registry(), target, "fixture.v1.UnmountedService"), ["fixture.v1.UnmountedService: not advertised"]);
+        }
+    });
+
+    it("reports access and streaming changes by RPC and refuses contradictory options", async () => {
+        const release = releaseFixture();
+        const [get, ping] = release.service.method;
+        assert.ok(get && ping);
+        get.options = create(MethodOptionsSchema);
+        setExtension(get.options, method_auth, create(MethodAuthSchema, { public: true }));
+        ping.serverStreaming = true;
+        const target = await fetchReflectionData(v1.url);
+        const diff = compareDeployment(release.registry(), target, FixtureService.typeName);
+        assert.strictEqual(diff.length, 2);
+        assert.match(diff[0] ?? "", /FixtureService\/Get: expected .*"public":true.*observed .*"public":false/);
+        assert.match(diff[1] ?? "", /FixtureService\/Ping: expected .*server_streaming.*observed .*unary/);
+        setExtension(get.options, method_auth, create(MethodAuthSchema, { public: true, internal: true }));
+        assert.throws(() => compareDeployment(release.registry(), target, FixtureService.typeName), /both public and internal/);
+        assert.throws(() => compareDeployment(createFileRegistry(create(FileDescriptorSetSchema)), target, FixtureService.typeName), /Missing descriptor/);
+    });
+
+    it("distinguishes renamed methods and changed message types from missing evidence", async () => {
+        const release = releaseFixture();
+        const [get, ping] = release.service.method;
+        assert.ok(get && ping);
+        get.inputType = ".google.protobuf.Empty";
+        get.outputType = ".google.protobuf.Empty";
+        ping.name = "Echo";
+        const target = await fetchReflectionData(v1.url);
+        const diff = compareDeployment(release.registry(), target, FixtureService.typeName);
+        assert.strictEqual(diff.length, 3);
+        assert.match(diff[0] ?? "", /\/Echo: expected .*observed absent$/);
+        assert.match(diff[1] ?? "", /\/Get: expected .*google.protobuf.Empty.*observed .*fixture.v1.GetRequest.*fixture.v1.Meta/);
+        assert.match(diff[2] ?? "", /\/Ping: expected absent, observed .*unary/);
+        assert.throws(() => compareDeployment(release.registry(), { ...target, services: ["missing.Service"] }, "missing.Service"), /Missing descriptor/);
     });
 
     it("fetchReflectionData returns the pinned services and file order", async () => {

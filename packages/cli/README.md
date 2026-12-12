@@ -39,6 +39,33 @@ requirements and what topic each RPC would use as an event handler.
 The application decides which handlers actually run. Output is intended for
 people and its text format may change.
 
+## Check a deployment
+
+Use the checkout you intend to deploy. The server must support gRPC reflection.
+Use a direct instance address when checking a rollout across replicas.
+
+```bash
+pnpm exec connectum contract check-deployment --service trips.v1.TripService --from http://localhost:5000
+```
+
+By default the reference comes from the current Buf project. Use
+`--project DIR` to select another directory or `--descriptor release.binpb`
+to check an independent CI artifact created with the command above.
+Both `--from` and `--service` are required. The optional `--timeout`
+applies to each reflection request.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All selected RPC signatures and resolved access rules match. |
+| 1 | The service is absent, an RPC was added or removed, or a checked property changed. |
+| 2 | The comparison could not run, for example because the service name is unknown in the reference, a descriptor is unreadable or reflection timed out. |
+
+The check compares method names, streaming kinds, input and output type
+names and resolved authorization including resource rules. It ignores
+unrelated services and RPC declaration order. It cannot verify field-level
+compatibility, runtime enforcement or the rest of the fleet. Keep running
+`buf breaking` and application tests separately.
+
 ## Start here
 
 From a project where `@connectum/cli` is installed, create and start a service:

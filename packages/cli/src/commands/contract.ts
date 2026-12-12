@@ -3,7 +3,7 @@ import { loadContract } from "../contract/source.ts";
 import { CliError } from "../utils/cliError.ts";
 import { assertKnownFlags } from "../utils/flags.ts";
 import { DEFAULT_REFLECTION_TIMEOUT_MS } from "../utils/reflection.ts";
-import { parseTimeoutOption } from "./proto-sync.ts";
+import { normalizeServerUrl, parseTimeoutOption } from "./proto-sync.ts";
 
 const flags = {
     project: { type: "string", description: "Buf project directory (default: current directory)" },
@@ -47,7 +47,35 @@ const describe = defineCommand({
     },
 });
 
+const checkDeployment = defineCommand({
+    meta: { name: "check-deployment", description: "Compare a service with its deployed contract (requires --from and --service)" },
+    args: flags,
+    async run({ args, rawArgs }) {
+        try {
+            checkArguments("check-deployment", args, rawArgs);
+            if (!args.from) throw new CliError("--from is required for check-deployment.");
+            if (!args.service) throw new CliError("--service is required for check-deployment.");
+            if (args.project && args.descriptor) throw new CliError("Choose only one reference: --project or --descriptor.");
+            const timeoutMs = parseTimeoutOption(args.timeout);
+            const reference = await loadContract({ project: args.project, descriptor: args.descriptor });
+            if (!reference.services.includes(args.service)) throw new CliError(`Unknown reference service ${JSON.stringify(args.service)}.`);
+            const target = await loadContract({ from: args.from, timeoutMs });
+            const { compareDeployment } = await import("../contract/deployment.ts");
+            const differences = compareDeployment(reference.registry, target, args.service);
+            const scope = `${args.service} at ${new URL(normalizeServerUrl(args.from)).origin}`;
+            if (differences.length > 0) {
+                console.error(`Contract differs for ${scope}\n${differences.join("\n")}`);
+                process.exitCode = 1;
+            } else {
+                console.log(`RPC signatures and declared access match for ${scope}`);
+            }
+        } catch (error) {
+            await reportFailure(error, 2);
+        }
+    },
+});
+
 export const contractCommand = defineCommand({
     meta: { name: "contract", description: "Inspect protobuf service contracts" },
-    subCommands: { describe },
+    subCommands: { describe, "check-deployment": checkDeployment },
 });
