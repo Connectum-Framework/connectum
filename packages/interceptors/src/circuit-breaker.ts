@@ -69,6 +69,8 @@ export function defaultFailurePredicate(error: unknown): boolean {
  * to keep independent state per protobuf service or service/method pair.
  * Use a fixed set of descriptors: entries persist for the interceptor's lifetime.
  * Use separate interceptors for different addresses of the same service.
+ * With `keyBy: "method"`, opening the circuit for Billing.Charge still lets
+ * Billing.Refund reach the service through its own closed circuit.
  *
  * `threshold` must be an integer of at least 1 and `halfOpenAfter` an integer from
  * 0 to 2147483647 milliseconds; anything else throws at construction (`TypeError`

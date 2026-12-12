@@ -3,7 +3,8 @@
  *
  * For `internal` methods, authorizes the call from a configurable per-service
  * trust source rather than an end-user token, and rejects a missing/invalid
- * marker as `Code.Unauthenticated`. Non-internal methods pass through unchanged.
+ * marker as `Code.Unauthenticated`. Non-internal methods skip trust verification.
+ * Declared trust headers are removed on every route.
  *
  * Ships three trust-source factories:
  * - {@link meshIdentityTrust} — production default, per-service via the mesh.

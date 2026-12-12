@@ -540,8 +540,8 @@ export interface InternalAuthInterceptorOptions {
     /**
      * Method patterns that are internal (service-to-service). Typically the
      * output of `getInternalMethods(services)`. The interceptor enforces the
-     * trust marker only on these methods; all other methods pass through
-     * unchanged (no-op).
+     * trust marker only on these methods. Other methods skip trust verification.
+     * Declared trust headers are removed on every route.
      *
      * Patterns: `"Service/Method"`, `"Service/*"`, or `"*"`. Any other pattern, a partial
      * wildcard included, throws when the interceptor is created.
