@@ -5,6 +5,8 @@
  *
  * Commands:
  * - connectum init                 -- Scaffold a new Connectum project
+ * - connectum contract describe    -- Inspect RPC options and their origins
+ * - connectum contract check-deployment -- Compare a selected service with a running instance
  * - connectum proto sync           -- Sync proto types from a running server via reflection
  * - connectum generate service     -- Scaffold a service with empty handlers
  *
@@ -14,6 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { defineCommand, runMain } from "citty";
+import { contractCommand } from "./commands/contract.ts";
 import { generateServiceCommand } from "./commands/generate-service.ts";
 import { initCommand } from "./commands/init.ts";
 import { protoSyncCommand } from "./commands/proto-sync.ts";
@@ -29,6 +32,7 @@ const main = defineCommand({
         description: "CLI tools for Connectum gRPC/ConnectRPC framework",
     },
     subCommands: {
+        contract: contractCommand,
         init: initCommand,
         proto: defineCommand({
             meta: {

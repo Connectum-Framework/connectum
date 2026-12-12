@@ -1,7 +1,5 @@
-import { createFileRegistry, type DescMethod, type FileRegistry, fromBinary } from "@bufbuild/protobuf";
-import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
-import { resolveMethodAuth } from "../../../auth/src/proto/reader.ts";
-import type { ReflectionResult } from "../../src/utils/reflection.ts";
+import type { DescMethod, FileRegistry } from "@bufbuild/protobuf";
+import { resolveMethodAuth } from "@connectum/auth/proto";
 
 function sorted(values: readonly string[]) {
     return [...new Set(values)].sort();
@@ -29,8 +27,8 @@ function surface(registry: FileRegistry, name: string) {
 }
 
 /** Unreadable descriptors and options must fail the check before reporting any differences. */
-export function compareDeployment(release: Uint8Array, target: ReflectionResult, name: string): string[] {
-    const expected = surface(createFileRegistry(fromBinary(FileDescriptorSetSchema, release)), name);
+export function compareDeployment(release: FileRegistry, target: { registry: FileRegistry; services: string[] }, name: string): string[] {
+    const expected = surface(release, name);
     // Imported files can declare services that the instance never mounted.
     if (!target.services.includes(name)) return [`${name}: not advertised`];
     const observed = surface(target.registry, name);

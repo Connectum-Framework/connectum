@@ -277,6 +277,18 @@ describe("retryMiddleware", () => {
     });
 
     describe("documented backoff strategies", () => {
+        it("schedules three zero delays before the fourth call succeeds", async () => {
+            let calls = 0;
+            const retry = retryMiddleware({ maxRetries: 3, backoff: "exponential", initialDelay: 0 });
+            const delays = await recordBackoffDelays(() =>
+                retry(makeRawEvent(), makeCtx(new AbortController().signal), async () => {
+                    if (++calls < 4) throw new Error("transient");
+                }),
+            );
+            assert.equal(calls, 4);
+            assert.deepEqual(delays, [0, 0, 0]);
+        });
+
         // The middleware guide's table of delay formulas (initialDelay=1000, multiplier=2):
         // exponential 1000, 2000, 4000, 8000; linear 1000, 2000, 3000, 4000; fixed 1000 x4.
         const alwaysFails = async () => {

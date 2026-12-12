@@ -49,7 +49,7 @@
     "lint": "biome check --error-on-warnings src",
     "format": "biome check --write src",
     "buf:generate": "buf generate",
-    "fixtures:generate": "buf generate tests/fixtures/authz --template tests/fixtures/authz/buf.gen.yaml && biome check --write tests/fixtures/authz",
+    "fixtures:generate": "buf generate tests/fixtures/authz --template tests/fixtures/authz/buf.gen.yaml && biome check --write tests/fixtures/authz && buf generate . --config tests/fixtures/contract/buf.yaml --template tests/fixtures/contract/buf.gen.yaml && biome check --write tests/fixtures/contract",
     "buf:lint": "buf lint",
     "build:proto": "pnpm run buf:generate && pnpm run build:proto:compile",
     "build:proto:compile": "tsc --project tsconfig.build.json",
