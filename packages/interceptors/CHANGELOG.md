@@ -1,5 +1,25 @@
 # @connectum/interceptors
 
+## 1.4.0
+
+### Minor Changes
+
+- [#730](https://github.com/Connectum-Framework/connectum/pull/730) [`1c5afec`](https://github.com/Connectum-Framework/connectum/commit/1c5afecb170840a74f555d3f8ff931708b21ccc2) Thanks [@intech](https://github.com/intech)! - feat: isolate circuit breakers by service or method, report completed event bus shutdowns and tighten authentication configuration.
+  
+  The internal auth interceptor now removes declared trust headers from public and JWT-protected routes too. Move any unrelated data off these header names. Built-in sources declare their own credentials. For custom sources or wrappers, list dedicated names in `trustHeaders`. Keep ingress filtering in place. Set `requireIssuerAndAudience: true` to reject missing or empty JWT expectations at startup.
+  
+  Use `keyBy: "service"` or `keyBy: "method"` for independent recovery probes. Without this option the breaker remains shared. Separate endpoints of the same service still need separate instances.
+  
+  Pass `onStopped` to a bus or broadcast subscribers for elapsed time and abandoned work counts after successful disconnect. The existing observer union and shutdown timeouts are unchanged.
+
+### Patch Changes
+
+- [#723](https://github.com/Connectum-Framework/connectum/pull/723) [`fa0d9cb`](https://github.com/Connectum-Framework/connectum/commit/fa0d9cb60d506ed3ea04e97cd90093bb8aa87d7a) Thanks [@intech](https://github.com/intech)! - chore(deps): raise the ranges of the connect-es and protobuf-es libraries these packages depend on, and keep `@connectum/interceptors` off `@bufbuild/protovalidate` 1.3.0. Only `dependencies` ranges change; the `peerDependencies` floors of every package stay as they are.
+  
+  - `@connectum/cli`: `@bufbuild/protobuf` `^2.16.0` -> `^2.17.0`, `@connectrpc/connect` and `@connectrpc/connect-node` `^2.3.0` -> `^2.3.2`.
+  - `@connectum/protoc-gen-catalog`: `@bufbuild/protobuf` and `@bufbuild/protoplugin` `^2.16.0` -> `^2.17.0`.
+  - `@connectum/interceptors`: `@bufbuild/protovalidate` `^1.2.0` -> `~1.2.0`. With `^1.2.0` a fresh install resolves 1.3.0. In 1.3.0, validation of mutually recursive messages stops at the outer level, so a request whose nested message breaks a rule reached the handler instead of failing with `InvalidArgument`. A regression test pins the expected rejection. Before -> now: a fresh install of `@connectum/interceptors` 1.3.0 could resolve protovalidate 1.3.0. Now it resolves 1.2.x. If your lockfile already has protovalidate 1.3.0, add an override to 1.2.0 until a fixed release is out.
+
 ## 1.3.0
 
 ### Minor Changes
