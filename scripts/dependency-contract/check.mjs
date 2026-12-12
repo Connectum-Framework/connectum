@@ -16,6 +16,8 @@
  *                      contract library among runtime participants, at the pinned version,
  *                      and every participant's peer range holds (which includes the
  *                      installed `connect` matching `connect-node`'s exact `connect` peer).
+ * - `connect-target` — the supported upgrade with the same protobuf floor.
+ * - `connect-mismatch` — both versions satisfy core but violate the adapter's exact peer.
  * - `peers-omitted`  — no pins at all: npm, pnpm and Bun install the missing peers
  *                      themselves; the same single-copy and peer-range checks hold.
  * - `protobuf-below` — `@bufbuild/protobuf` pinned below the floor: npm refuses the tree
@@ -99,6 +101,8 @@ const MANAGERS = ["npm", "pnpm", "bun"];
  * (`^2.16.0` / `^2.3.0`); "below" pins are the last releases under those floors.
  */
 const SCENARIOS = {
+    "connect-target": { "@bufbuild/protobuf": "2.16.0", "@connectrpc/connect": "2.4.1", "@connectrpc/connect-node": "2.4.1" },
+    "connect-mismatch": { "@bufbuild/protobuf": "2.16.0", "@connectrpc/connect": "2.3.2", "@connectrpc/connect-node": "2.4.1" },
     "in-range": { "@bufbuild/protobuf": "2.16.0", "@connectrpc/connect": "2.3.0", "@connectrpc/connect-node": "2.3.0" },
     "peers-omitted": {},
     "protobuf-below": { "@bufbuild/protobuf": "2.12.1", "@connectrpc/connect": "2.3.0", "@connectrpc/connect-node": "2.3.0" },
@@ -107,10 +111,7 @@ const SCENARIOS = {
     // declares connect EXACTLY 2.2.0). 2.2.0 is the highest published 2.2.x, so this cell
     // fails if core ever accepts the line it dropped.
     "connect-previous-floor": { "@connectrpc/connect": "2.2.0", "@connectrpc/connect-node": "2.2.0" },
-    // connect /connect-node out of lockstep: connect-node 2.1.2 declares connect EXACTLY
-    // 2.1.2 next to an in-range connect 2.3.0. No published pair is both inside core's
-    // ranges and out of lockstep (2.3.0 is the only release in range), so connect-node is
-    // also below core's floor here; the runtime assertion requires the lockstep line specifically.
+    // Both the adapter's floor and its exact peer are violated in this case.
     "connect-node-below": { "@bufbuild/protobuf": "2.16.0", "@connectrpc/connect": "2.3.0", "@connectrpc/connect-node": "2.1.2" },
 };
 
@@ -119,6 +120,7 @@ const SCENARIOS = {
  * cell that installed (pnpm, Bun). Each names one requirement the loaded copies break.
  */
 const RUNTIME_FAILURE = {
+    "connect-mismatch": ["@connectrpc/connect: loaded 2.3.2", "@connectrpc/connect-node@2.4.1 requires 2.4.1"],
     "protobuf-below": ["@bufbuild/protobuf: loaded 2.12.1", "@connectum/core requires ^2.16.0"],
     "connect-below": ["@connectrpc/connect: loaded 2.1.2", "@connectum/core requires ^2.3.0"],
     "connect-previous-floor": ["@connectrpc/connect: loaded 2.2.0", "@connectum/core requires ^2.3.0"],
@@ -164,6 +166,12 @@ const PEER_COMPLAINT = {
  * the silent case is documented rather than hidden, and a Bun that starts warning passes.
  */
 const EXPECTATIONS = {
+    "connect-target": { npm: inRange(), pnpm: inRange(), bun: inRange() },
+    "connect-mismatch": {
+        npm: { install: "fail", complaintAbout: "@connectrpc/connect", contract: false },
+        pnpm: { install: "ok", complaintAbout: "@connectrpc/connect", contract: false },
+        bun: { install: "ok", complaintAbout: "@connectrpc/connect", contract: false },
+    },
     "in-range": { npm: inRange(), pnpm: inRange(), bun: inRange() },
     "peers-omitted": { npm: inRange(), pnpm: inRange(), bun: inRange() },
     "protobuf-below": {

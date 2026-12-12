@@ -102,6 +102,7 @@ describe('Full Interceptor Chain Integration', () => {
     it('should handle errors through the chain', async () => {
         const loggerInterceptor = createLoggerInterceptor();
         const retryInterceptor = createRetryInterceptor({
+            idempotentOnly: false,
             maxRetries: 2,
             initialDelay: 10,
         });

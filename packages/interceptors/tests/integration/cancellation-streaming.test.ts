@@ -138,7 +138,7 @@ for (const transportKind of ["local", "http"] as const) {
                         attempts++;
                         throw new ConnectError("opening unavailable", Code.Unavailable);
                     };
-                    await withRpc(transportKind, placement, [createRetryInterceptor({ initialDelay: 0 }), failOpening], async (transport) => {
+                    await withRpc(transportKind, placement, [createRetryInterceptor({ idempotentOnly: false, initialDelay: 0 }), failOpening], async (transport) => {
                         // Some transports defer the server chain until iteration.
                         await assert.rejects(
                             async () => {
@@ -189,7 +189,7 @@ for (const transportKind of ["local", "http"] as const) {
                         if (++attempts === 1) throw new ConnectError("transient opening", Code.Unavailable);
                         return next(req);
                     };
-                    await withRpc(transportKind, placement, [createRetryInterceptor({ initialDelay: 0, maxDelay: 0, skipStreaming: false }), transient], async (transport) => {
+                    await withRpc(transportKind, placement, [createRetryInterceptor({ idempotentOnly: false, initialDelay: 0, maxDelay: 0, skipStreaming: false }), transient], async (transport) => {
                         const response = await invoke(transport, kind, new AbortController().signal);
                         const received: unknown[] = [];
                         for await (const message of response.message) received.push(message);
@@ -310,7 +310,7 @@ for (const transportKind of ["local", "http"] as const) {
                             })(),
                         };
                     };
-                    await withRpc(transportKind, placement, [createRetryInterceptor({ initialDelay: 0, skipStreaming: false }), failIterator], async (transport) => {
+                    await withRpc(transportKind, placement, [createRetryInterceptor({ idempotentOnly: false, initialDelay: 0, skipStreaming: false }), failIterator], async (transport) => {
                         const received: unknown[] = [];
                         await assert.rejects(
                             async () => {
