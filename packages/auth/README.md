@@ -76,6 +76,24 @@ handler for the whole call, including after its first `await` or `yield`.
   non-empty string (or an array of them) and a present `maxTokenAge` a number
   of seconds above 0 or a duration string; omit the option to skip a check.
   Anything else throws when the interceptor is created.
+- A `claimsMapping` field (JWT interceptor, and each issuer of `signedTokenTrust`)
+  is a dot path, an array of literal path segments for a claim whose name
+  contains dots (`["https://example.com/roles"]`), or a synchronous function of
+  the verified claims; `claimKeys` (ZITADEL role maps) and `claimList` build
+  such functions. Roles and scopes are read from an array of strings or a
+  string split on whitespace. An absent claim gives an empty list; a claim that
+  is present in another shape ends the call with `Unauthenticated` and a
+  message that names the field and the claim, never its value. A mapped
+  `subject` is the only source of the subject, with no fallback to `sub`.
+- `createJwtAuthInterceptor` accepts every validly signed token of the right
+  issuer and audience, so an ID token sent as an access token passes where the
+  provider shares key, issuer and audience between the two. `typ` (for example
+  `"at+jwt"`) and `acceptToken(claims, header)` refuse such a token; only the
+  literal `true` accepts, and a throw gives `Unauthenticated` without its message.
+- In `createGatewayAuthInterceptor`, `headerMapping.roles` and `headerMapping.scopes`
+  take a header name or `{ header, format }` with `format` of `"auto"`, `"list"`,
+  `"json"` or `"base64-json"`; a value that does not fit ends the call with
+  `Unauthenticated`. A header mapping is never a function.
 - `createGatewayAuthInterceptor` trusts a shared secret in `trustSource`. A CIDR
   block in `expectedValues` is matched against a header the caller chooses, so
   creating the interceptor with one throws unless `allowCallerControlledCidr: true`

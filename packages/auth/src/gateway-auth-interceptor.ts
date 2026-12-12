@@ -13,6 +13,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Interceptor, StreamRequest, UnaryRequest } from "@connectrpc/connect";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { assertListHeader, listHeaderFormat, listHeaderName, readHeaderList } from "./header-list-format.ts";
 import {
     declaresTextEncoding,
     HEADER_BREAKING_CHARS,
@@ -152,30 +153,6 @@ function isTrusted(headerValue: string, expectedValues: readonly string[], allow
 }
 
 /**
- * Read the roles header sent by a trusted gateway.
- *
- * A value that parses as a JSON array yields its string items as sent (non-string items are
- * dropped, nothing is trimmed or split). Every other value, whether it is not JSON at all or is
- * JSON of another kind (`123`, `true`, `null`, a quoted string, an object), is a comma-separated
- * list: items are trimmed and empty items dropped. A role that is named like a JSON literal
- * therefore stays a role instead of vanishing.
- */
-function parseRoles(raw: string): string[] {
-    try {
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-            return parsed.filter((r): r is string => typeof r === "string");
-        }
-    } catch {
-        // Not JSON: read it as a comma-separated list below.
-    }
-    return raw
-        .split(",")
-        .map((r) => r.trim())
-        .filter(Boolean);
-}
-
-/**
  * Create a gateway authentication interceptor.
  *
  * Reads pre-authenticated identity from gateway-injected headers.
@@ -196,6 +173,11 @@ function parseRoles(raw: string): string[] {
  * the control characters are removed, is treated as absent, so `defaultType` applies; standard
  * and custom type names alike.
  *
+ * The roles and scopes headers are read in the format `headerMapping` declares for them
+ * (`auto` by default; `list`, `json` or `base64-json` for a gateway that always sends one shape).
+ * A value that does not fit its format, including a JSON object under `auto`, ends the call with
+ * `Unauthenticated: Invalid identity header: <header>: ...`; the value is never in the message.
+ *
  * @param options - Gateway auth configuration
  * @returns ConnectRPC interceptor
  * @throws {TypeError} When `headerMapping` or `trustSource` is not an object, or `trustSource.expectedValues`
@@ -205,6 +187,7 @@ function parseRoles(raw: string): string[] {
  *   characters or holds a lone surrogate), or `trustSource.expectedValues` contains a CIDR block
  *   while `trustSource.allowCallerControlledCidr` is not `true`
  * @throws {TypeError} When a header name in `headerMapping`, `trustSource.header` or `stripHeaders` is not a valid HTTP header name
+ * @throws {TypeError} When `headerMapping.roles` or `headerMapping.scopes` is a function, an object with an unknown key or format, or has no valid `header`
  *
  * @example Kong/Envoy gateway with shared secret
  * ```typescript
@@ -258,10 +241,17 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
     }
     // Header names are used on every request: an invalid one fails inside Headers as an internal error.
     assertHeaderName("Gateway auth headerMapping.subject", headerMapping.subject);
-    for (const field of ["name", "roles", "scopes", "type", "claims"] as const) {
+    for (const field of ["name", "type", "claims"] as const) {
         const mapped = headerMapping[field];
         if (mapped) assertHeaderName(`Gateway auth headerMapping.${field}`, mapped);
     }
+    // The roles and scopes headers may declare a format; their names are checked as the others are.
+    assertListHeader("headerMapping.roles", headerMapping.roles);
+    assertListHeader("headerMapping.scopes", headerMapping.scopes);
+    const rolesHeader = listHeaderName(headerMapping.roles);
+    const scopesHeader = listHeaderName(headerMapping.scopes);
+    const rolesFormat = listHeaderFormat(headerMapping.roles);
+    const scopesFormat = listHeaderFormat(headerMapping.scopes);
     assertHeaderName("Gateway auth trustSource.header", trustSource.header);
     for (const header of stripHeaders) assertHeaderName("Gateway auth stripHeaders entry", header);
 
@@ -275,8 +265,8 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
         ...Object.values(AUTH_HEADERS),
         headerMapping.subject,
         headerMapping.name,
-        headerMapping.roles,
-        headerMapping.scopes,
+        rolesHeader,
+        scopesHeader,
         headerMapping.type,
         headerMapping.claims,
         trustSource.header,
@@ -329,26 +319,23 @@ export function createGatewayAuthInterceptor(options: GatewayAuthInterceptorOpti
         // written, and a type is held to it too.
         const type = isUsableSubject(typeText) ? typeText : defaultType;
 
-        // Parse roles: JSON array or comma-separated
+        // Parse roles in the declared format (default: JSON array or comma-separated)
         let roles: string[] = [];
-        if (headerMapping.roles) {
-            const rolesRaw = req.header.get(headerMapping.roles);
-            if (rolesRaw) {
-                assertStandardHeaderFits(headerMapping.roles, rolesRaw);
-                roles = parseRoles(rolesRaw);
+        if (rolesHeader) {
+            const rolesRaw = req.header.get(rolesHeader);
+            if (rolesRaw !== null) {
+                assertStandardHeaderFits(rolesHeader, rolesRaw);
+                roles = readHeaderList(rolesRaw, rolesHeader, "roles", rolesFormat);
             }
         }
 
-        // Parse scopes: space-separated
+        // Parse scopes in the declared format (default: JSON array or whitespace-separated)
         let scopes: string[] = [];
-        if (headerMapping.scopes) {
-            const scopesRaw = req.header.get(headerMapping.scopes);
-            if (scopesRaw) {
-                assertStandardHeaderFits(headerMapping.scopes, scopesRaw);
-                scopes = scopesRaw
-                    .split(" ")
-                    .filter(Boolean)
-                    .map((scope) => readIdentityText(headerMapping.scopes as string, scope, decode, false, MAX_HEADER_BYTES));
+        if (scopesHeader) {
+            const scopesRaw = req.header.get(scopesHeader);
+            if (scopesRaw !== null) {
+                assertStandardHeaderFits(scopesHeader, scopesRaw);
+                scopes = readHeaderList(scopesRaw, scopesHeader, "scopes", scopesFormat).map((scope) => readIdentityText(scopesHeader, scope, decode, false, MAX_HEADER_BYTES));
             }
         }
 

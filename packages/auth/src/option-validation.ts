@@ -357,3 +357,22 @@ export function assertJwksOptions(factory: string, jwks: unknown, jwksUri: unkno
         }
     }
 }
+
+/**
+ * Check the options that restrict which verified tokens are accepted: `typ` absent or a non-empty
+ * string, `acceptToken` absent or a function.
+ *
+ * An empty `typ` would be read by jose as "no expectation", which turns the restriction off without
+ * saying so; a value that is not callable would fail on every request with a fixed authentication
+ * error that names nothing.
+ *
+ * @throws {TypeError} When `typ` is present and is not a non-empty string, or `acceptToken` is present and is not a function
+ */
+export function assertTokenAcceptance(factory: string, typ: unknown, acceptToken: unknown): void {
+    if (typ !== undefined && (typeof typ !== "string" || typ.length === 0)) {
+        throw new TypeError(`@connectum/auth: ${factory} typ must be a non-empty string (omit the option to skip the check); got ${describeKind(typ)}`);
+    }
+    if (acceptToken !== undefined && typeof acceptToken !== "function") {
+        throw new TypeError(`@connectum/auth: ${factory} acceptToken must be a function when set; got ${describeKind(acceptToken)}`);
+    }
+}

@@ -24,20 +24,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createRemoteJWKSet, decodeJwt, type JWTPayload, type JWTVerifyOptions, jwtVerify } from "jose";
 import { isAuthContext } from "./auth-context-check.ts";
 import { isUsableSubject } from "./headers.ts";
+import { assertClaimsMapping, hasMappedSubject, IdentityMappingError, mapIdentityClaims } from "./identity-mapping.ts";
 import { markInternalContext } from "./internal-context.ts";
 import { matchesMethodPattern } from "./method-match.ts";
 import { assertHeaderName, assertUsableIdentityText } from "./option-checks.ts";
 import { assertExpectedClaim, assertMaxTokenAge, assertMethodPatterns } from "./option-validation.ts";
 import { runWithAuthContext } from "./run-with-auth-context.ts";
-import type {
-    AuthContext,
-    InternalAuthInterceptorOptions,
-    InternalTrustSource,
-    MeshIdentityTrustOptions,
-    SharedSecretTrustOptions,
-    SignedTokenIssuer,
-    SignedTokenTrustOptions,
-} from "./types.ts";
+import type { AuthContext, InternalAuthInterceptorOptions, InternalTrustSource, MeshIdentityTrustOptions, SharedSecretTrustOptions, SignedTokenTrustOptions } from "./types.ts";
 
 /**
  * Create an internal (service-to-service) authentication interceptor.
@@ -205,56 +198,6 @@ export function meshIdentityTrust(options: MeshIdentityTrustOptions): InternalTr
 // Trust source (b): per-service signed token (issuer-bound JWKS)
 // ---------------------------------------------------------------------------
 
-/** Resolve a value at a dot-notation path in an object. */
-function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
-    let current: unknown = obj;
-    for (const key of path.split(".")) {
-        if (current === null || current === undefined || typeof current !== "object") {
-            return undefined;
-        }
-        current = (current as Record<string, unknown>)[key];
-    }
-    return current;
-}
-
-/**
- * Map verified token claims to roles/scopes/name per the issuer's claimsMapping.
- *
- * Nothing is read from a claim the issuer entry does not name: without a mapping the
- * token contributes no roles, no scopes and no name (the standard `scope` claim included),
- * so a service cannot widen its own grants by adding claims to a token it signs.
- */
-function mapTokenClaims(
-    payload: JWTPayload,
-    mapping: NonNullable<SignedTokenIssuer["claimsMapping"]> | undefined,
-): { name?: string; roles: string[]; scopes: string[]; subjectClaim?: string } {
-    const claims = payload as Record<string, unknown>;
-    const result: { name?: string; roles: string[]; scopes: string[]; subjectClaim?: string } = { roles: [], scopes: [] };
-    if (!mapping) {
-        return result;
-    }
-
-    if (mapping.subject) {
-        const val = getNestedValue(claims, mapping.subject);
-        if (typeof val === "string") result.subjectClaim = val;
-    }
-    if (mapping.name) {
-        const val = getNestedValue(claims, mapping.name);
-        if (typeof val === "string") result.name = val;
-    }
-    if (mapping.roles) {
-        const val = getNestedValue(claims, mapping.roles);
-        if (Array.isArray(val)) result.roles = val.filter((r): r is string => typeof r === "string");
-    }
-    if (mapping.scopes) {
-        const val = getNestedValue(claims, mapping.scopes);
-        if (typeof val === "string") result.scopes = val.split(" ").filter(Boolean);
-        else if (Array.isArray(val)) result.scopes = val.filter((s): s is string => typeof s === "string");
-    }
-
-    return result;
-}
-
 /** Strip an optional `Bearer ` prefix from a header value. */
 function stripBearer(value: string): string {
     const trimmed = value.trim();
@@ -284,7 +227,9 @@ function stripBearer(value: string): string {
  *
  * **Identity.** The resulting `subject` is the verified `iss`. `sub` and `scope` are read
  * only through an explicit `claimsMapping` (`subject`, `scopes`); a mapped subject that is
- * absent or not a string rejects the call. Roles come from `claimsMapping.roles` only.
+ * absent or not a string rejects the call. Roles come from `claimsMapping.roles` only. A mapped
+ * roles or scopes claim that is present in a shape the mapping cannot read (an object, a number, an
+ * array holding a non-string) also rejects the call; an absent one gives an empty list.
  *
  * The framework ships only the verification primitive; key issuance/rotation/
  * JWKS publication belong to the deployment (SPIRE / the IdP / the mesh).
@@ -310,6 +255,7 @@ export function signedTokenTrust(options: SignedTokenTrustOptions): InternalTrus
         // The same rules as the JWT interceptor: an expectation that is present must be usable.
         assertExpectedClaim(`signedTokenTrust issuers[${JSON.stringify(iss)}]`, "audience", cfg.audience);
         assertMaxTokenAge(`signedTokenTrust issuers[${JSON.stringify(iss)}]`, cfg.maxTokenAge);
+        assertClaimsMapping(`signedTokenTrust issuers[${JSON.stringify(iss)}]`, "claimsMapping", cfg.claimsMapping);
         // Without a subject mapping the verified issuer is the subject of every identity this
         // entry produces, so the key itself must be usable. A mapping takes the subject from the
         // token instead, where the interceptor holds it to the rule at request time.
@@ -369,25 +315,38 @@ export function signedTokenTrust(options: SignedTokenTrustOptions): InternalTrus
             return null;
         }
 
-        const mapped = mapTokenClaims(payload, cfg.claimsMapping);
+        // Nothing is read from a claim the issuer entry does not name: without a mapping the token
+        // contributes no roles, no scopes and no name (the standard `scope` claim included), so a
+        // service cannot widen its own grants by adding claims to a token it signs. A claim that is
+        // named but unreadable is no identity: the call is untrusted, the same answer as any other
+        // failure of this trust source.
+        let mapped: ReturnType<typeof mapIdentityClaims>;
+        try {
+            mapped = mapIdentityClaims(payload as Record<string, unknown>, cfg.claimsMapping);
+        } catch (error) {
+            if (error instanceof IdentityMappingError) {
+                return null;
+            }
+            throw error;
+        }
         // The caller is identified by the issuer whose own key signed the token: `iss` was
         // pinned in jwtVerify above, so it is proof of WHO signed. `sub` is a free-form claim
         // that the issuer chooses, so it never becomes the subject unless the issuer entry
         // maps a claim to the subject explicitly — and then a missing or non-string value
         // rejects the call instead of falling back to a different identity.
         let subject = claimedIssuer;
-        if (cfg.claimsMapping?.subject) {
-            if (!mapped.subjectClaim) {
+        if (hasMappedSubject(cfg.claimsMapping)) {
+            if (!mapped.subject) {
                 return null;
             }
-            subject = mapped.subjectClaim;
+            subject = mapped.subject;
         }
 
         const context: AuthContext = {
             subject,
             name: mapped.name,
-            roles: mapped.roles,
-            scopes: mapped.scopes,
+            roles: mapped.roles ?? [],
+            scopes: mapped.scopes ?? [],
             claims: payload as Record<string, unknown>,
             type,
             expiresAt: payload.exp ? new Date(payload.exp * 1000) : undefined,

@@ -9,27 +9,13 @@
 
 import type { Interceptor } from "@connectrpc/connect";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { createRemoteJWKSet, type JWTPayload, type JWTVerifyOptions, type JWTVerifyResult, jwtVerify } from "jose";
+import { createRemoteJWKSet, type JWTVerifyOptions, type JWTVerifyResult, jwtVerify } from "jose";
 import { createAuthInterceptor } from "./auth-interceptor.ts";
 import { isUsableSubject } from "./headers.ts";
-import { assertExpectedClaim, assertJwksOptions, assertMaxTokenAge, assertPropagatedClaims } from "./option-validation.ts";
+import { assertClaimsMapping, hasMappedName, hasMappedSubject, IdentityMappingError, mapIdentityClaims, readStandardScopes, refuseUnreadableIdentity } from "./identity-mapping.ts";
+import { assertExpectedClaim, assertJwksOptions, assertMaxTokenAge, assertPropagatedClaims, assertTokenAcceptance } from "./option-validation.ts";
+import { discardThenableRejection } from "./thenable.ts";
 import type { AuthContext, JwtAuthInterceptorOptions } from "./types.ts";
-
-/**
- * Resolve a value at a dot-notation path in an object.
- *
- * @example getNestedValue({ a: { b: [1, 2] } }, "a.b") // [1, 2]
- */
-function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
-    let current: unknown = obj;
-    for (const key of path.split(".")) {
-        if (current === null || current === undefined || typeof current !== "object") {
-            return undefined;
-        }
-        current = (current as Record<string, unknown>)[key];
-    }
-    return current;
-}
 
 /**
  * Get minimum HMAC key size in bytes per RFC 7518.
@@ -80,60 +66,6 @@ function buildVerifier(options: JwtAuthInterceptorOptions, verifyOptions: JWTVer
 }
 
 /**
- * Mutable intermediate type for claim mapping results.
- */
-interface MappedClaims {
-    subject?: string;
-    name?: string;
-    roles?: string[];
-    scopes?: string[];
-}
-
-/**
- * Map JWT claims to AuthContext using configurable claim paths.
- */
-function mapClaimsToContext(payload: JWTPayload, mapping: NonNullable<JwtAuthInterceptorOptions["claimsMapping"]>): MappedClaims {
-    const result: MappedClaims = {};
-    const claims = payload as Record<string, unknown>;
-
-    // Subject
-    if (mapping.subject) {
-        const val = getNestedValue(claims, mapping.subject);
-        if (typeof val === "string") {
-            result.subject = val;
-        }
-    }
-
-    // Name
-    if (mapping.name) {
-        const val = getNestedValue(claims, mapping.name);
-        if (typeof val === "string") {
-            result.name = val;
-        }
-    }
-
-    // Roles
-    if (mapping.roles) {
-        const val = getNestedValue(claims, mapping.roles);
-        if (Array.isArray(val)) {
-            result.roles = val.filter((r): r is string => typeof r === "string");
-        }
-    }
-
-    // Scopes (can be space-separated string or array)
-    if (mapping.scopes) {
-        const val = getNestedValue(claims, mapping.scopes);
-        if (typeof val === "string") {
-            result.scopes = val.split(" ").filter(Boolean);
-        } else if (Array.isArray(val)) {
-            result.scopes = val.filter((s): s is string => typeof s === "string");
-        }
-    }
-
-    return result;
-}
-
-/**
  * Throw an Unauthenticated error for a missing JWT subject claim.
  */
 function throwMissingSubject(): never {
@@ -161,11 +93,23 @@ function throwMissingSubject(): never {
  * retired key keeps verifying only until the next fetch (at the latest when the cache expires); both
  * are upper bounds, not fixed periods.
  *
+ * Roles, scopes, name and subject are read through `claimsMapping`, which takes a dot path, an array
+ * of literal segments (for a claim named like a URL) or a function of the claims. A roles or scopes
+ * claim that is present but is neither an array of strings nor a string ends the call with
+ * `Unauthenticated: Invalid identity claim: roles at <path>: expected string list, got ...`; the
+ * claim value is never in the message. A mapped subject has no fallback to `sub`.
+ *
+ * With `typ` and `acceptToken` the interceptor can refuse a validly signed token of the wrong kind,
+ * such as an ID token sent where an access token is expected; without them it accepts every token
+ * that passes signature, issuer, audience and expiry.
+ *
  * @param options - JWT authentication options
  * @returns ConnectRPC interceptor
  * @throws {TypeError} When `issuer` or `audience` is present and is an empty string, an array with an empty or non-string entry, or another type
  * @throws {RangeError} When `maxTokenAge` is present and is not a finite number greater than 0, or is a blank string
  * @throws {TypeError} When `propagatedClaims` is present and is not an array of non-empty strings
+ * @throws {TypeError} When a `claimsMapping` field is not a non-empty string, a non-empty array of non-empty strings or a function
+ * @throws {TypeError} When `typ` is present and is not a non-empty string, or `acceptToken` is present and is not a function
  * @throws {TypeError} When `jwks` is not an object, names an option other than `cooldownDuration`, `cacheMaxAge` or `timeoutDuration`, holds a non-number, or is set without `jwksUri`
  * @throws {RangeError} When `jwks.cooldownDuration` is not a finite number of 0 or more, `jwks.cacheMaxAge` is negative, or `jwks.timeoutDuration` is not a whole number from 1 to 2147483647
  *
@@ -193,7 +137,7 @@ function throwMissingSubject(): never {
  * ```
  */
 export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): Interceptor {
-    const { claimsMapping = {}, skipMethods, propagateHeaders, propagatedClaims } = options;
+    const { claimsMapping = {}, skipMethods, propagateHeaders, propagatedClaims, acceptToken } = options;
 
     assertPropagatedClaims("createJwtAuthInterceptor", propagatedClaims);
     assertJwksOptions("createJwtAuthInterceptor", options.jwks, options.jwksUri);
@@ -203,6 +147,9 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
     assertExpectedClaim("createJwtAuthInterceptor", "issuer", options.issuer);
     assertExpectedClaim("createJwtAuthInterceptor", "audience", options.audience);
     assertMaxTokenAge("createJwtAuthInterceptor", options.maxTokenAge);
+    assertTokenAcceptance("createJwtAuthInterceptor", options.typ, acceptToken);
+    // A mapping that can never work fails here, naming the field, not on the first request.
+    assertClaimsMapping("createJwtAuthInterceptor", "claimsMapping", claimsMapping);
 
     const verifyOptions: JWTVerifyOptions = {};
     if (options.issuer !== undefined) {
@@ -217,6 +164,9 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
     if (options.maxTokenAge !== undefined) {
         verifyOptions.maxTokenAge = options.maxTokenAge;
     }
+    if (options.typ !== undefined) {
+        verifyOptions.typ = options.typ;
+    }
     if (options.requireExpiration !== false) {
         verifyOptions.requiredClaims = ["exp"];
     }
@@ -228,25 +178,57 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
         propagateHeaders,
         propagatedClaims,
         verifyCredentials: async (token: string): Promise<AuthContext> => {
-            const { payload } = await verify(token);
-
-            // Map standard + custom claims
-            const mapped = mapClaimsToContext(payload, claimsMapping);
+            const { payload, protectedHeader } = await verify(token);
             const claims = payload as Record<string, unknown>;
 
+            // Signature, issuer, audience and expiry say the token is genuine, not that it is the
+            // kind the service wants (an ID token shares key, issuer and audience with an access
+            // token). Only the literal `true` accepts: a truthy value, a promise or a throw refuses,
+            // and what a throwing check said stays out of the response.
+            if (acceptToken) {
+                let accepted: unknown = false;
+                try {
+                    accepted = acceptToken(claims, protectedHeader as Record<string, unknown>);
+                } catch {
+                    // Left as refused.
+                }
+                // A promise is not `true`, so it is refused below. It has no reader, though, and a
+                // rejected one would surface as an unhandled rejection; handle it before that.
+                discardThenableRejection(accepted);
+                if (accepted !== true) {
+                    throw new ConnectError("Authentication failed", Code.Unauthenticated);
+                }
+            }
+
+            let mapped: ReturnType<typeof mapIdentityClaims>;
+            let standardScopes: string[] = [];
+            try {
+                mapped = mapIdentityClaims(claims, claimsMapping);
+                if (mapped.scopes === undefined) {
+                    standardScopes = readStandardScopes(claims);
+                }
+            } catch (error) {
+                if (error instanceof IdentityMappingError) {
+                    throw refuseUnreadableIdentity(error);
+                }
+                throw error;
+            }
+
             // The identity needs a subject that is usable: a string with a character left after the
-            // control characters are removed. `sub` is whatever the token carries (an empty string,
-            // control characters only, a number, an object), and AuthContext.subject is a string.
-            const subject = mapped.subject ?? payload.sub;
+            // control characters are removed. A mapped subject is the only source: falling back to
+            // `sub` would authenticate as someone the operator did not name. Unmapped, `sub` is
+            // whatever the token carries (an empty string, control characters only, a number, an
+            // object), and AuthContext.subject is a string.
+            const subject = hasMappedSubject(claimsMapping) ? mapped.subject : payload.sub;
             if (typeof subject !== "string" || !isUsableSubject(subject)) {
                 throwMissingSubject();
             }
 
             return {
                 subject,
-                name: mapped.name ?? (typeof claims.name === "string" ? claims.name : undefined),
+                name: hasMappedName(claimsMapping) ? mapped.name : typeof claims.name === "string" ? claims.name : undefined,
                 roles: mapped.roles ?? [],
-                scopes: mapped.scopes ?? (typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : []),
+                scopes: mapped.scopes ?? standardScopes,
                 claims,
                 type: "jwt",
                 expiresAt: payload.exp ? new Date(payload.exp * 1000) : undefined,
