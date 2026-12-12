@@ -17,6 +17,7 @@ import {
     createAuthSetup,
     createJwksInterceptor,
     createProbe,
+    createPullControl,
     type Pace,
     type TestServer,
 } from "./stream-context.ts";
@@ -24,11 +25,15 @@ import {
 export type RemoteRequest =
     | { type: "start"; factory: AuthFactoryName | "jwt-jwks"; routes: "finite" | Pace; jwksUri?: string; identities: string[] }
     | { type: "dump"; identities: string[] }
+    | { type: "arm"; tag: string }
+    | { type: "wait"; tag: string }
+    | { type: "release"; tag: string }
     | { type: "reset" }
     | { type: "stop" };
 
 export type RemoteReply =
     | { type: "ready"; pid: number; port: number }
+    | { type: "armed" | "paused" | "released" }
     | {
           type: "dump";
           observations: ReturnType<typeof createProbe>["observations"];
@@ -38,6 +43,7 @@ export type RemoteReply =
     | { type: "stopped" };
 
 const probe = createProbe();
+const pulls = createPullControl();
 let server: TestServer | undefined;
 let setup: AuthSetup | undefined;
 
@@ -56,11 +62,23 @@ process.on("message", async (raw: RemoteRequest) => {
             } else {
                 setup = createAuthSetup(raw.factory, raw.identities);
             }
-            const routes = raw.routes === "finite" ? buildRoutes(probe) : buildEndlessRoutes(probe, raw.routes);
+            const routes = raw.routes === "finite" ? buildRoutes(probe) : buildEndlessRoutes(probe, raw.routes, pulls.beforeSecond);
             server = await boot({ interceptors: [setup.interceptor], routes });
             reply({ type: "ready", pid: process.pid, port: server.address?.port ?? 0 });
             break;
         }
+        case "arm":
+            pulls.arm(raw.tag);
+            reply({ type: "armed" });
+            break;
+        case "wait":
+            await pulls.wait(raw.tag);
+            reply({ type: "paused" });
+            break;
+        case "release":
+            pulls.release(raw.tag);
+            reply({ type: "released" });
+            break;
         case "dump": {
             const verifications: Record<string, number> = {};
             for (const identity of raw.identities) {

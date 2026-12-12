@@ -226,6 +226,8 @@ export interface JwksOptions {
  * JWT auth interceptor options
  */
 export interface JwtAuthInterceptorOptions {
+    /** Require both expected claims at creation and snapshot their non-empty lists. Defaults to false. */
+    requireIssuerAndAudience?: boolean | undefined;
     /** JWKS endpoint URL for remote key set */
     jwksUri?: string | undefined;
     /**
@@ -514,7 +516,11 @@ export interface GatewayAuthInterceptorOptions {
  * @returns AuthContext for a trusted internal caller, or null to reject. A result that is not an
  *   `AuthContext` (a truthy `true`, `{}`, a sparse `roles` list) is rejected like `null`.
  */
-export type InternalTrustSource = (req: { header: Headers }) => AuthContext | null | Promise<AuthContext | null>;
+export interface InternalTrustSource {
+    (req: { header: Headers }): AuthContext | null | Promise<AuthContext | null>;
+    /** Dedicated credentials the interceptor removes on every route. */
+    readonly trustHeaders?: readonly string[];
+}
 
 /**
  * Options for {@link createInternalAuthInterceptor}.
@@ -529,6 +535,8 @@ export interface InternalAuthInterceptorOptions {
      * {@link sharedSecretTrust} (dev-only fallback) — or supply a custom one.
      */
     readonly trustSource: InternalTrustSource;
+    /** Additional dedicated headers to strip, including names used by wrapped trust sources. */
+    readonly trustHeaders?: readonly string[];
     /**
      * Method patterns that are internal (service-to-service). Typically the
      * output of `getInternalMethods(services)`. The interceptor enforces the

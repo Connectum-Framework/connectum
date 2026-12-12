@@ -38,7 +38,7 @@ import type { AuthContext, InternalAuthInterceptorOptions, InternalTrustSource, 
  * For methods matched by `internalMethods`, the configured `trustSource`
  * authorizes the call and sets an `AuthContext`. A trust source returning
  * `null` (or throwing) is rejected as `Code.Unauthenticated`. Non-internal
- * methods are a no-op pass-through.
+ * methods skip trust verification and continue with declared headers removed.
  *
  * MUST run BEFORE `createProtoAuthzInterceptor`: the internal interceptor
  * populates the `AuthContext` that proto-authz's `internal` rule consumes.
@@ -47,14 +47,11 @@ import type { AuthContext, InternalAuthInterceptorOptions, InternalTrustSource, 
  * `internalMethods`, an identity from any other interceptor (an end-user JWT) is
  * rejected as `Unauthenticated`.
  *
- * Each trust-source factory strips its own trust header after extraction on the
- * internal path (accept and reject), to prevent a spoofed marker from being
- * propagated downstream. NOTE: for NON-internal methods this interceptor is a
- * pure pass-through and does NOT strip any trust headers — a request to a
- * `public`/gated method carrying a forged identity header passes through
- * untouched. In the supported deployments the mesh sidecar (or an upstream
- * gateway) terminates the trust boundary and scrubs these headers on every
- * route; do not rely on this interceptor to sanitize non-internal routes.
+ * The interceptor removes declared trust headers on every route. Built-in sources
+ * declare their configured names. For wrappers and custom sources, set `trustHeaders`.
+ * Use dedicated names distinct from user credentials. Run JWT authentication first,
+ * then this interceptor and proto authorization. Ingress must still strip untrusted
+ * markers before injecting a verified identity.
  *
  * @param options - Internal auth configuration.
  * @returns ConnectRPC interceptor.
@@ -97,13 +94,25 @@ export function createInternalAuthInterceptor(options: InternalAuthInterceptorOp
         throw new Error("@connectum/auth: createInternalAuthInterceptor requires a trustSource function");
     }
     assertMethodPatterns("createInternalAuthInterceptor internalMethods", internalMethods);
+    const names = new Set<string>();
+    for (const list of [trustSource.trustHeaders, options.trustHeaders]) {
+        if (list === undefined) continue;
+        if (!Array.isArray(list)) throw new TypeError("@connectum/auth: createInternalAuthInterceptor trustHeaders must be an array");
+        for (const name of list) {
+            assertHeaderName("createInternalAuthInterceptor trustHeaders", name);
+            names.add(name.toLowerCase());
+        }
+    }
+    const strip = (headers: Headers): void => {
+        for (const name of names) headers.delete(name);
+    };
 
     return (next) => async (req: UnaryRequest | StreamRequest) => {
         const serviceName: string = req.service.typeName;
         const methodName: string = req.method.name;
 
-        // Non-internal methods: no-op pass-through.
         if (!matchesMethodPattern(serviceName, methodName, internalMethods)) {
+            strip(req.header);
             return await next(req);
         }
 
@@ -115,6 +124,8 @@ export function createInternalAuthInterceptor(options: InternalAuthInterceptorOp
             authContext = await trustSource(req);
         } catch {
             authContext = null;
+        } finally {
+            strip(req.header);
         }
 
         // A custom trust source may return any truthy value; only an AuthContext with a usable
@@ -128,6 +139,10 @@ export function createInternalAuthInterceptor(options: InternalAuthInterceptorOp
         markInternalContext(authContext);
         return await runWithAuthContext(authContext, () => next(req));
     };
+}
+
+function withTrustHeader(header: string, source: InternalTrustSource): InternalTrustSource {
+    return Object.defineProperty(source, "trustHeaders", { value: Object.freeze([header]) });
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +184,7 @@ export function meshIdentityTrust(options: MeshIdentityTrustOptions): InternalTr
     // Index by principal for O(1) lookup.
     const byPrincipal = new Map(allowlist.map((entry) => [entry.principal, entry]));
 
-    return (req) => {
+    return withTrustHeader(header, (req) => {
         const principal = req.header.get(header);
         // Strip the identity header regardless of outcome (anti-spoofing).
         req.header.delete(header);
@@ -191,7 +206,7 @@ export function meshIdentityTrust(options: MeshIdentityTrustOptions): InternalTr
             type,
         };
         return context;
-    };
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +280,7 @@ export function signedTokenTrust(options: SignedTokenTrustOptions): InternalTrus
         keysets.set(iss, createRemoteJWKSet(new URL(cfg.jwksUri)));
     }
 
-    return async (req) => {
+    return withTrustHeader(header, async (req) => {
         const raw = req.header.get(header);
         // Strip the token header regardless of outcome (anti-spoofing).
         req.header.delete(header);
@@ -352,7 +367,7 @@ export function signedTokenTrust(options: SignedTokenTrustOptions): InternalTrus
             expiresAt: payload.exp ? new Date(payload.exp * 1000) : undefined,
         };
         return context;
-    };
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -403,7 +418,7 @@ export function sharedSecretTrust(options: SharedSecretTrustOptions): InternalTr
     assertUsableIdentityText("sharedSecretTrust subject", subject, "subject");
     assertUsableIdentityText("sharedSecretTrust type", type, "type");
 
-    return (req) => {
+    return withTrustHeader(header, (req) => {
         const value = req.header.get(header);
         // Strip the secret header regardless of outcome (anti-spoofing).
         req.header.delete(header);
@@ -420,5 +435,5 @@ export function sharedSecretTrust(options: SharedSecretTrustOptions): InternalTr
             type,
         };
         return context;
-    };
+    });
 }

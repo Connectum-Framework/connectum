@@ -8,7 +8,7 @@
  * - meshIdentityTrust allow-list (allow / deny + header stripping);
  * - signedTokenTrust happy path and identity binding;
  * - sharedSecretTrust constant-time compare;
- * - no-marker -> Unauthenticated; non-internal method -> no-op pass-through.
+ * - no marker on internal methods, declared header removal on all methods.
  */
 
 import assert from "node:assert";
@@ -42,6 +42,61 @@ function capturingNext() {
 }
 
 describe("internal-auth-interceptor", () => {
+    it("snapshots both sets of names, lets the source read first, then removes only those headers", async () => {
+        const sourceNames = ["X-Service"];
+        const extra = ["x-service", "X-Internal-Token"];
+        const trustSource = Object.assign(
+            ({ header }: { header: Headers }) => {
+                assert.equal(header.get("x-service"), "worker");
+                assert.equal(header.get("x-internal-token"), "credential");
+                return { subject: "worker", roles: [], scopes: [], claims: {}, type: "internal" };
+            },
+            { trustHeaders: sourceNames },
+        );
+        const interceptor = createInternalAuthInterceptor({ internalMethods: [INTERNAL_PATTERN], trustSource, trustHeaders: extra });
+        sourceNames[0] = "x-keep";
+        extra.length = 0;
+        const req = internalReq(new Headers({ "x-service": "worker", "x-internal-token": "credential", "x-keep": "yes" }));
+        await interceptor(async (request) => {
+            assert.deepStrictEqual([...request.header], [["x-keep", "yes"]]);
+            return createMockNext()(request);
+        })(req);
+    });
+
+    it("removes the declared credential even if a custom source throws", async () => {
+        const interceptor = createInternalAuthInterceptor({
+            internalMethods: [INTERNAL_PATTERN],
+            trustHeaders: ["x-internal-token"],
+            trustSource: async () => {
+                throw new Error("unavailable");
+            },
+        });
+        const req = internalReq(new Headers({ "x-internal-token": "credential" }));
+        await assert.rejects(interceptor(createMockNext() as never)(req), { code: Code.Unauthenticated, rawMessage: "Untrusted internal request" });
+        assert.equal(req.header.has("x-internal-token"), false);
+    });
+
+    it("validates source and option declarations at creation", () => {
+        for (const trustHeaders of ["x-secret", ["bad name"], [""], [42], new Array(1), null] as never[]) {
+            const options = { internalMethods: [INTERNAL_PATTERN], trustSource: () => null };
+            assert.throws(() => createInternalAuthInterceptor({ ...options, trustHeaders }), /trustHeaders/);
+            assert.throws(() => createInternalAuthInterceptor({ ...options, trustSource: Object.assign(() => null, { trustHeaders }) }), /trustHeaders/);
+        }
+    });
+
+    it("strips configured built-in names without removing unrelated credentials", async () => {
+        for (const trustSource of [
+            meshIdentityTrust({ header: "X-Custom", allowlist: [{ principal: "worker" }] }),
+            signedTokenTrust({ header: "X-Custom", issuers: { worker: { jwksUri: "https://worker.example/keys" } } }),
+            sharedSecretTrust({ header: "X-Custom", secret: "local" }),
+        ]) {
+            const interceptor = createInternalAuthInterceptor({ internalMethods: [INTERNAL_PATTERN], trustSource });
+            const req = createMockRequest({ service: SERVICE, method: "PublicProbe", headers: new Headers({ "x-custom": "marker", authorization: "user" }) });
+            await interceptor(createMockNext() as never)(req);
+            assert.equal(req.header.has("x-custom"), false);
+            assert.equal(req.header.get("authorization"), "user");
+        }
+    });
     describe("non-internal methods", () => {
         it("passes through untouched (no-op) when the method is not in internalMethods", async () => {
             const interceptor = createInternalAuthInterceptor({
@@ -51,11 +106,12 @@ describe("internal-auth-interceptor", () => {
             const cap = capturingNext();
             const handler = interceptor(cap.next as never);
             // A DIFFERENT method, not internal.
-            const req = createMockRequest({ service: SERVICE, method: "PublicProbe" });
+            const req = createMockRequest({ service: SERVICE, method: "PublicProbe", headers: new Headers({ "x-custom": "unchanged" }) });
 
             await handler(req);
 
             assert.strictEqual(cap.calls(), 1, "next() called");
+            assert.equal(req.header.get("x-custom"), "unchanged");
             assert.strictEqual(cap.getSeen(), undefined, "no AuthContext set for non-internal method");
         });
     });

@@ -121,6 +121,8 @@ function throwMissingSubject(): never {
  *   jwksUri: 'https://auth.example.com/.well-known/jwks.json',
  *   issuer: 'https://auth.example.com/',
  *   audience: 'my-api',
+ *   requireIssuerAndAudience: true,
+ *   algorithms: ['RS256'],
  *   claimsMapping: {
  *     roles: 'realm_access.roles',
  *     scopes: 'scope',
@@ -144,20 +146,26 @@ export function createJwtAuthInterceptor(options: JwtAuthInterceptorOptions): In
 
     // An expected issuer, audience or age that is present must be usable: an empty string or 0
     // used to be skipped as falsy, which switched the check off without saying so.
-    assertExpectedClaim("createJwtAuthInterceptor", "issuer", options.issuer);
-    assertExpectedClaim("createJwtAuthInterceptor", "audience", options.audience);
+    const { requireIssuerAndAudience = false } = options;
+    if (typeof requireIssuerAndAudience !== "boolean") {
+        throw new TypeError("@connectum/auth: createJwtAuthInterceptor requireIssuerAndAudience must be a boolean");
+    }
+    const verifyOptions: JWTVerifyOptions = {};
+    for (const name of ["issuer", "audience"] as const) {
+        const configured = options[name];
+        // A spread also materializes holes so the entry validator sees them.
+        const value = requireIssuerAndAudience && Array.isArray(configured) ? [...configured] : configured;
+        assertExpectedClaim("createJwtAuthInterceptor", name, value);
+        if (requireIssuerAndAudience && (value === undefined || value.length === 0)) {
+            throw new TypeError(`@connectum/auth: createJwtAuthInterceptor ${name} must be provided and non-empty when requireIssuerAndAudience is true`);
+        }
+        if (value !== undefined) verifyOptions[name] = value;
+    }
     assertMaxTokenAge("createJwtAuthInterceptor", options.maxTokenAge);
     assertTokenAcceptance("createJwtAuthInterceptor", options.typ, acceptToken);
     // A mapping that can never work fails here, naming the field, not on the first request.
     assertClaimsMapping("createJwtAuthInterceptor", "claimsMapping", claimsMapping);
 
-    const verifyOptions: JWTVerifyOptions = {};
-    if (options.issuer !== undefined) {
-        verifyOptions.issuer = options.issuer;
-    }
-    if (options.audience !== undefined) {
-        verifyOptions.audience = options.audience;
-    }
     if (options.algorithms) {
         verifyOptions.algorithms = options.algorithms;
     }

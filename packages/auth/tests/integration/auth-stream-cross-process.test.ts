@@ -46,6 +46,7 @@ const SERVER_SCRIPT = fileURLToPath(new URL("../helpers/remote-server.ts", impor
 interface Remote {
     pid: number;
     port: number;
+    control(action: "arm" | "wait" | "release", tag: string): Promise<void>;
     dump(identities?: string[]): Promise<Extract<RemoteReply, { type: "dump" }>>;
     reset(): void;
     stop(): Promise<void>;
@@ -81,11 +82,21 @@ async function startRemote(options: { factory: AuthFactoryName | "jwt-jwks"; rou
             child.send(request);
         });
 
-    const ready = await exchange({ type: "start", factory: options.factory, routes: options.routes, ...(options.jwksUri ? { jwksUri: options.jwksUri } : {}), identities: options.identities ?? [] });
+    const ready = await exchange({
+        type: "start",
+        factory: options.factory,
+        routes: options.routes,
+        ...(options.jwksUri ? { jwksUri: options.jwksUri } : {}),
+        identities: options.identities ?? [],
+    });
     assert.strictEqual(ready.type, "ready");
     return {
         pid: ready.pid,
         port: ready.port,
+        async control(action, tag) {
+            const reply = await exchange({ type: action, tag });
+            assert.strictEqual(reply.type, { arm: "armed", wait: "paused", release: "released" }[action]);
+        },
         async dump(identities = []) {
             const reply = await exchange({ type: "dump", identities });
             assert.strictEqual(reply.type, "dump");
@@ -152,11 +163,7 @@ describe("server in its own process, RS256/ES256 tokens verified through a remot
             }
         }
         const { observations } = await remote.dump();
-        assert.deepStrictEqual(
-            [...new Set(observations.map((o) => o.tag.split("#")[0]))],
-            ["valid ES256 control"],
-            "only the valid token ever reached a handler",
-        );
+        assert.deepStrictEqual([...new Set(observations.map((o) => o.tag.split("#")[0]))], ["valid ES256 control"], "only the valid token ever reached a handler");
         assert.ok(observations.every((o) => o.seen === "control"));
         await remote.stop();
     });
@@ -206,19 +213,35 @@ describe("server in its own process, RS256/ES256 tokens verified through a remot
                     const abort = new AbortController();
                     const options = how === "abort" ? { headers, signal: abort.signal } : { headers, timeoutMs: 1_000 };
                     const first = create(ItemSchema, { value: tag });
-                    const iterator = (kind === "server" ? client.server(first, options) : client.bidi(endlessInputs(tag), options))[Symbol.asyncIterator]();
-                    await iterator.next();
-                    const pending = pace === "slow-await" && how === "abort" ? iterator.next() : undefined;
-                    if (how === "abort") {
-                        await sleep(pace === "slow-await" ? 30 : 10);
-                        abort.abort();
-                    } else {
-                        await sleep(1_100);
+                    const controlled = pace === "slow-await" && how === "abort";
+                    if (controlled) {
+                        await remote.control("arm", tag);
                     }
-                    await (pending ?? iterator.next()).then(
-                        () => assert.fail("the ended call must not deliver more messages"),
-                        (error) => assert.ok([Code.Canceled, Code.DeadlineExceeded].includes(ConnectError.from(error).code)),
-                    );
+                    const iterator = (kind === "server" ? client.server(first, options) : client.bidi(endlessInputs(tag), options))[Symbol.asyncIterator]();
+                    const initial = await iterator.next();
+                    assert.ok(!initial.done);
+                    assert.strictEqual(initial.value.sequence, 0);
+                    assert.strictEqual(initial.value.value, tag);
+                    const expected = how === "abort" ? Code.Canceled : Code.DeadlineExceeded;
+                    const ended = (error: unknown) => ConnectError.from(error).code === expected;
+                    if (controlled) {
+                        // Keep the second response out of the socket until the client observes cancellation.
+                        await remote.control("wait", tag);
+                        try {
+                            const pending = iterator.next();
+                            abort.abort();
+                            await assert.rejects(pending, ended);
+                        } finally {
+                            await remote.control("release", tag);
+                        }
+                    } else {
+                        if (how === "abort") {
+                            abort.abort();
+                        } else {
+                            await sleep(1_100);
+                        }
+                        await assert.rejects(iterator.next(), ended);
+                    }
                 };
 
                 for (let round = 0; round < 10; round++) {

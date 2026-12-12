@@ -30,12 +30,12 @@ import {
     createAuthSetup,
     createJwksAuthSetup,
     createProbe,
+    createPullControl,
     endlessInputs,
     eventually,
     identitiesFor,
     type Pace,
     type Probe,
-    SLOW_AWAIT_MS,
     type StreamingClient,
     startJwksIssuer,
     type TestServer,
@@ -82,7 +82,15 @@ function open(client: StreamingClient, kind: EndKind, headers: Record<string, st
 }
 
 /** Ends one call in the requested way; resolves once the caller has finished its own part. */
-async function endCall(client: StreamingClient, kind: EndKind, mode: EndMode, headers: Record<string, string>, tag: string): Promise<void> {
+async function endCall(
+    client: StreamingClient,
+    kind: EndKind,
+    mode: EndMode,
+    headers: Record<string, string>,
+    tag: string,
+    pulls: ReturnType<typeof createPullControl>,
+): Promise<void> {
+    if (mode === "abort-during-pending-next") pulls.arm(tag);
     const abort = new AbortController();
     const iterator = open(client, kind, headers, tag, mode === "deadline" ? { timeoutMs: DEADLINE_MS } : { signal: abort.signal });
     const swallowed = (error: unknown) => {
@@ -100,11 +108,12 @@ async function endCall(client: StreamingClient, kind: EndKind, mode: EndMode, he
             await iterator.next().then(() => {}, swallowed);
             break;
         case "abort-during-pending-next": {
-            // The handler is inside a timer that ignores the signal when the abort lands.
-            const pending = iterator.next();
-            await sleep(SLOW_AWAIT_MS / 4);
+            // A local transport can wait for the handler to resume before reporting cancellation.
+            const pending = iterator.next().then(() => {}, swallowed);
+            await pulls.wait(tag);
             abort.abort();
-            await pending.then(() => {}, swallowed);
+            pulls.release(tag);
+            await pending;
             break;
         }
         case "deadline":
@@ -135,7 +144,8 @@ async function runEnd(options: { setup: AuthSetup; transport: Transport; kind: E
     // swallowed.
     const clientDeadlines: unknown[] = [];
     const onUnhandled = (reason: unknown) => clientDeadlines.push(reason);
-    const server = await boot({ interceptors: [setup.interceptor], routes: buildEndlessRoutes(probe, pace) });
+    const pulls = createPullControl();
+    const server = await boot({ interceptors: [setup.interceptor], routes: buildEndlessRoutes(probe, pace, pulls.beforeSecond) });
     started.push(server);
     const client = clientFor(server, transport);
     const telemetry = transport !== "http";
@@ -148,7 +158,7 @@ async function runEnd(options: { setup: AuthSetup; transport: Transport; kind: E
         tags.push(tag);
         const headers = await setup.headersFor(identity);
         const run = async () => {
-            await endCall(client, kind, mode, headers, tag);
+            await endCall(client, kind, mode, headers, tag, pulls);
             callerViews.add(getAuthContext()?.subject);
         };
         const inTelemetry = () => (telemetry ? telemetryStorage.run(tag, run) : run());
@@ -269,20 +279,21 @@ export function registerLeftoverChecks(): void {
                     it(`${transport} ${kind} ${mode}: active resources return to the baseline and cleanup runs exactly once per call`, { timeout: 120_000 }, async () => {
                         const probe = createProbe();
                         const setup = createAuthSetup("generic", []);
-                        const server = await boot({ interceptors: [setup.interceptor], routes: buildEndlessRoutes(probe, pace) });
+                        const pulls = createPullControl();
+                        const server = await boot({ interceptors: [setup.interceptor], routes: buildEndlessRoutes(probe, pace, pulls.beforeSecond) });
                         started.push(server);
                         const client = clientFor(server, transport);
                         const headers = await setup.headersFor("resource-check");
 
                         // One call first so connections, timers of the client library and lazily created state exist in the baseline.
-                        await endCall(client, kind, mode, headers, "resource-check#warm");
+                        await endCall(client, kind, mode, headers, "resource-check#warm", pulls);
                         await eventually(() => probe.cleanups.get("resource-check#warm")?.count === 1);
                         await sleep(200);
                         const before = snapshot();
 
                         const calls = 12;
                         for (let i = 0; i < calls; i++) {
-                            await endCall(client, kind, mode, headers, `resource-check#${i}`);
+                            await endCall(client, kind, mode, headers, `resource-check#${i}`, pulls);
                         }
                         await eventually(() => probe.cleanups.size === calls + 1, 5_000);
                         await sleep(300);

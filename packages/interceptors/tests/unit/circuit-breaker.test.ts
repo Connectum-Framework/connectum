@@ -8,6 +8,7 @@ import type { Interceptor } from "@connectrpc/connect";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { assertConnectError, createMockNext, createMockNextError, createMockRequest } from "@connectum/test-fixtures";
 import { createCircuitBreakerInterceptor, defaultFailurePredicate } from "../../src/circuit-breaker.ts";
+import { createDefaultInterceptors } from "../../src/defaults.ts";
 import { createRetryInterceptor } from "../../src/retry.ts";
 
 /**
@@ -23,6 +24,40 @@ function composeInterceptors(interceptors: Interceptor[], next: any): any {
 }
 
 describe("circuit breaker interceptor", () => {
+    it("validates keyBy in both factories", () => {
+        for (const keyBy of ["route", "", null, false, () => "service"] as never[]) {
+            assert.throws(() => createCircuitBreakerInterceptor({ keyBy }), { name: "TypeError", message: /keyBy/ });
+            assert.throws(() => createDefaultInterceptors({ circuitBreaker: { keyBy } }), { name: "TypeError", message: /keyBy/ });
+        }
+    });
+
+    for (const keyBy of [undefined, "service", "method"] as const) {
+        it(`isolates failed routes by ${keyBy ?? "shared default"} across wrapped clients`, async () => {
+            const interceptor = createCircuitBreakerInterceptor({ threshold: 1, ...(keyBy ? { keyBy } : {}) });
+            const charge = createMockRequest({ service: "a.Billing", method: "Charge", message: {} });
+            const refund = createMockRequest({ service: "a.Billing", method: "Refund", message: {} });
+            const other = createMockRequest({ service: "b.Billing", method: "Charge", message: {} });
+            await assert.rejects(interceptor(createMockNextError(Code.Internal, "failed") as never)(charge), { code: Code.Internal });
+            const next = createMockNext();
+            const call = interceptor(next as never);
+            const open = { code: Code.Unavailable, rawMessage: "Circuit breaker is open (1 consecutive failures)" };
+            await assert.rejects(call({ ...charge, url: "https://second.example/a.Billing/Charge" }), open);
+            if (keyBy === "method") await call(refund);
+            else await assert.rejects(call(refund), open);
+            if (keyBy) await call(other);
+            else await assert.rejects(call(other), open);
+            assert.equal(next.mock.calls.length, keyBy === "method" ? 2 : keyBy === "service" ? 1 : 0);
+        });
+    }
+
+    it("retains consecutive failures across ten thousand calls to one service", async () => {
+        const next = createMockNextError(Code.Internal, "down");
+        const call = createCircuitBreakerInterceptor({ keyBy: "service", threshold: 10000 })(next as never);
+        const req = createMockRequest({ service: "a.Billing", method: "Charge", message: {} });
+        for (let i = 0; i < 10000; i++) await assert.rejects(call(req), { code: Code.Internal });
+        await assert.rejects(call(req), { code: Code.Unavailable });
+        assert.equal(next.mock.calls.length, 10000);
+    });
     it("should pass request when circuit closed", async () => {
         const interceptor = createCircuitBreakerInterceptor({ threshold: 3 });
 
@@ -738,6 +773,30 @@ describe("circuit breaker interceptor", () => {
                 fail: (index: number, code: Code = Code.Unavailable) => calls[index]?.reject(new ConnectError("down", code)),
             };
         }
+
+        it("admits one simultaneous recovery probe per method", async () => {
+            const clock = manualClock();
+            try {
+                const downstream = controlledDownstream();
+                const call = createCircuitBreakerInterceptor({ keyBy: "method", threshold: 1, halfOpenAfter: 10 })(downstream.next as never);
+                const routes = ["Charge", "Refund"].map((method) => createMockRequest({ service: "a.Billing", method, message: {} }));
+                for (const [index, req] of routes.entries()) {
+                    const opening = call(req);
+                    downstream.fail(index, Code.Internal);
+                    await assert.rejects(opening, { code: Code.Internal });
+                    await assert.rejects(call(req), { code: Code.Unavailable });
+                }
+                clock.tick(10);
+                const probes = routes.map((req) => call(req));
+                for (const req of routes) await assert.rejects(call(req), { code: Code.Unavailable });
+                assert.equal(downstream.next.mock.calls.length, 4);
+                downstream.succeed(2);
+                downstream.succeed(3);
+                await Promise.all(probes);
+            } finally {
+                clock.restore();
+            }
+        });
 
         /** Open the circuit with one failing call and let `halfOpenAfter` pass; the next call is the probe. */
         async function openAndWait(options: { halfOpenAfter: number }) {

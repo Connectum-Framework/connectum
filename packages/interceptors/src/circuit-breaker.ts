@@ -65,9 +65,10 @@ export function defaultFailurePredicate(error: unknown): boolean {
  * server's inbound stack it degenerates into error-rate load shedding —
  * prefer timeout + bulkhead for inbound protection.
  *
- * Every call creates one breaker, and that single breaker counts the failures of
- * every request it covers (streaming calls are skipped by default) that passes
- * through the returned interceptor, whatever the service or method. Calls to different upstreams need one interceptor each.
+ * The default is one shared breaker. Set `keyBy` to `"service"` or `"method"`
+ * to keep independent state per protobuf service or service/method pair.
+ * Use a fixed set of descriptors: entries persist for the interceptor's lifetime.
+ * Use separate interceptors for different addresses of the same service.
  *
  * `threshold` must be an integer of at least 1 and `halfOpenAfter` an integer from
  * 0 to 2147483647 milliseconds; anything else throws at construction (`TypeError`
@@ -106,7 +107,10 @@ export function defaultFailurePredicate(error: unknown): boolean {
  */
 export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions = {}): Interceptor {
     requireOptionsObject({ caller: "createCircuitBreakerInterceptor", value: options });
-    const { threshold = 5, halfOpenAfter = 30000, skipStreaming = true, failurePredicate } = options;
+    const { threshold = 5, halfOpenAfter = 30000, skipStreaming = true, failurePredicate, keyBy } = options;
+    if (keyBy !== undefined && keyBy !== "service" && keyBy !== "method") {
+        throw new TypeError('createCircuitBreakerInterceptor: keyBy must be "service" or "method"');
+    }
 
     // Validate options
     requireInteger({ caller: "createCircuitBreakerInterceptor", option: "threshold", value: threshold, min: 1 });
@@ -136,9 +140,9 @@ export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions =
     // Errors rejected by the predicate are "unhandled" for cockatiel: the
     // executor rethrows them, so they do not increment the breaker and, in
     // half-open, they take the success path and close the circuit.
-    const breaker = circuitBreaker(handleWhen(isFailure), {
-        halfOpenAfter,
-        breaker: new ConsecutiveBreaker(threshold),
+    const createSlot = () => ({
+        breaker: circuitBreaker(handleWhen(isFailure), { halfOpenAfter, breaker: new ConsecutiveBreaker(threshold) }),
+        currentProbe: undefined as object | undefined,
     });
 
     const openError = (): ConnectError => new ConnectError(`Circuit breaker is open (${threshold} consecutive failures)`, Code.Unavailable);
@@ -151,7 +155,17 @@ export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions =
     // closed can fail during a probe and open the circuit again, so a second probe may
     // start before the first probe's call has ended. The first one must not clear the
     // mark of the second when it ends.
-    let currentProbe: object | undefined;
+    type Slot = ReturnType<typeof createSlot>;
+    const state = keyBy === undefined ? createSlot() : new Map<string, Slot>();
+    const slotFor = (slots: Map<string, Slot>, service: string, method: string) => {
+        const key = keyBy === "service" ? service : `${service}/${method}`;
+        let slot = slots.get(key);
+        if (!slot) {
+            slot = createSlot();
+            slots.set(key, slot);
+        }
+        return slot;
+    };
 
     return (next) => async (req) => {
         // Skip streaming calls
@@ -159,7 +173,9 @@ export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions =
             return await next(req);
         }
 
-        if (currentProbe !== undefined && breaker.state === CircuitState.HalfOpen) {
+        const slot = state instanceof Map ? slotFor(state, req.service.typeName, req.method.name) : state;
+        const { breaker } = slot;
+        if (slot.currentProbe !== undefined && breaker.state === CircuitState.HalfOpen) {
             throw openError();
         }
 
@@ -171,7 +187,7 @@ export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions =
             // Execute with circuit breaker protection
             return await breaker.execute(() => {
                 if (breaker.state === CircuitState.HalfOpen) {
-                    currentProbe = probe;
+                    slot.currentProbe = probe;
                 }
                 return next(req);
             });
@@ -187,8 +203,8 @@ export function createCircuitBreakerInterceptor(options: CircuitBreakerOptions =
             // Cleared only after the policy has recorded the verdict, so a caller
             // arriving in between sees either a half-open policy with a probe in
             // flight or the already decided state, never a gap.
-            if (currentProbe === probe) {
-                currentProbe = undefined;
+            if (slot.currentProbe === probe) {
+                slot.currentProbe = undefined;
             }
         }
     };

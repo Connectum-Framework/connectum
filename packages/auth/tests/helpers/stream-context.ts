@@ -599,11 +599,42 @@ export function createJwksAuthSetup(issuer: JwksIssuer): AuthSetup {
  */
 export type Pace = "yield-only" | "slow-await";
 
-export const SLOW_AWAIT_MS = 120;
+const SLOW_AWAIT_MS = 120;
+
+/** Coordinate a pending pull without changing the transport's clock or other calls' deadlines. */
+export function createPullControl() {
+    const pauses = new Map<string, { entered: PromiseWithResolvers<void>; resume: PromiseWithResolvers<void> }>();
+    const get = (tag: string) => {
+        const pause = pauses.get(tag);
+        if (!pause) throw new Error(`No pause for ${tag}`);
+        return pause;
+    };
+    return {
+        arm(tag: string) {
+            if (pauses.has(tag)) throw new Error(`Duplicate pause for ${tag}`);
+            pauses.set(tag, { entered: Promise.withResolvers<void>(), resume: Promise.withResolvers<void>() });
+        },
+        async beforeSecond(tag: string) {
+            const pause = pauses.get(tag);
+            if (pause) {
+                pause.entered.resolve();
+                await pause.resume.promise;
+            }
+        },
+        wait: (tag: string) => get(tag).entered.promise,
+        release(tag: string) {
+            get(tag).resume.resolve();
+            pauses.delete(tag);
+        },
+    };
+}
 
 /** Handlers that never finish on their own and report each cleanup together with the identity visible in `finally`. */
-export function buildEndlessRoutes(probe: Probe, pace: Pace) {
-    const between = async () => {
+export function buildEndlessRoutes(probe: Probe, pace: Pace, beforeSecond?: (tag: string) => Promise<void>) {
+    const between = async (tag: string, index: number) => {
+        if (index === 1 && beforeSecond) {
+            await beforeSecond(tag);
+        }
         // A pull-driven consumer sets the pace over the in-process transport, but over HTTP/2 the server pumps
         // an endless generator into the socket as fast as it can; a short pause keeps that from starving the
         // event loop (and with it the call's own deadline timers) while still leaving the handler parked at
@@ -618,7 +649,7 @@ export function buildEndlessRoutes(probe: Probe, pace: Pace) {
             probe.record(tag, "server-start");
             try {
                 for (let i = 0; ; i++) {
-                    await between();
+                    await between(tag, i);
                     yield create(ItemSchema, { value: tag, sequence: i });
                     probe.record(tag, `server-after-yield-${i}`);
                 }
@@ -633,7 +664,7 @@ export function buildEndlessRoutes(probe: Probe, pace: Pace) {
             try {
                 let i = 0;
                 for await (const _message of requests) {
-                    await between();
+                    await between(tag, i);
                     yield create(ItemSchema, { value: tag, sequence: i });
                     probe.record(tag, `bidi-after-yield-${i}`);
                     i++;

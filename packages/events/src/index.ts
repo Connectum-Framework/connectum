@@ -48,6 +48,7 @@ export type {
     EventBusObserver,
     EventBusObserverEvent,
     EventBusOptions,
+    EventBusStopSummary,
     EventContext,
     EventContextInit,
     EventHandlerConfig,

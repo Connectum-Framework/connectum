@@ -19,6 +19,27 @@ import { createTestJwtRS256, generateRsaTestKeypair, type RsaTestKeypair, startT
 const MOCK_REQUEST_DEFAULTS = { service: "test.Service", method: "Method" } as const;
 
 describe("jwt-auth-interceptor", () => {
+    it("verifies signed tokens against the original strict claim lists", async () => {
+        const issuer = ["auth"];
+        const audience = ["api"];
+        const next = createMockNext();
+        const verify = createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, requireIssuerAndAudience: true, issuer, audience })(next as never);
+        issuer[0] = "other";
+        audience[0] = "other";
+        const request = async (claims: { issuer?: string; audience?: string }) => {
+            const token = await createTestJwt({ sub: "user" }, claims);
+            return createMockRequest({ ...MOCK_REQUEST_DEFAULTS, headers: new Headers({ authorization: `Bearer ${token}` }) });
+        };
+        await verify(await request({ issuer: "auth", audience: "api" }));
+        for (const claims of [{ issuer: "other", audience: "api" }, { issuer: "auth", audience: "other" }, { audience: "api" }, { issuer: "auth" }]) {
+            await assert.rejects(verify(await request(claims)), { code: Code.Unauthenticated, rawMessage: "Authentication failed" });
+        }
+        assert.equal(next.mock.calls.length, 1);
+        for (const options of [{ issuer: [] }, { audience: [] }]) {
+            const check = createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, ...options })(next as never);
+            await assert.rejects(check(await request({ issuer: "auth", audience: "api" })), { code: Code.Unauthenticated, rawMessage: "Authentication failed" });
+        }
+    });
     describe("createJwtAuthInterceptor()", () => {
         // The guide requires at least one key source (jwksUri, publicKey or secret); the
         // error must name all three so the operator knows what to configure, and an empty

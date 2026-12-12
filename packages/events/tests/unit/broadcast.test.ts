@@ -24,6 +24,23 @@ function fakeDescService(typeName: string, methods: any[]) {
 }
 
 describe("createBroadcastSubscribers", () => {
+    it("isolates throwing, rejected and pending callbacks across subscribers", async () => {
+        let calls = 0;
+        const buses = createBroadcastSubscribers({
+            adapter: () => MemoryAdapter(),
+            reactors: ["one", "two", "three"].map((group) => ({ group, routes: [] })),
+            onStopped: () => {
+                calls++;
+                if (calls === 1) throw new Error("callback failed");
+                if (calls === 2) return Promise.reject(new Error("callback rejected"));
+                return new Promise<void>(() => undefined);
+            },
+        });
+        await Promise.all(buses.map((bus) => bus.start()));
+        await Promise.all(buses.map((bus) => bus.stop()));
+        assert.equal(calls, 3);
+    });
+
     it("throws when two reactors share a consumer group", () => {
         assert.throws(
             () =>

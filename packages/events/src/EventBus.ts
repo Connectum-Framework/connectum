@@ -107,17 +107,19 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
         throw new RangeError(`createEventBus: drainAbortGrace must be a finite, non-negative number of milliseconds, got ${String(drainAbortGrace)}`);
     }
     const observer = options.observer;
+    const onStopped = options.onStopped;
     // Reporting must never stop the shutdown: a throw or a rejected promise is dropped.
-    const notify = (event: EventBusObserverEvent): void => {
-        if (observer === undefined) {
+    const report = <T>(callback: ((value: T) => void | Promise<void>) | undefined, value: T): void => {
+        if (callback === undefined) {
             return;
         }
         try {
-            void Promise.resolve(observer(event)).catch(() => undefined);
+            void Promise.resolve(callback(value)).catch(() => undefined);
         } catch {
             // dropped, see above
         }
     };
+    const notify = (event: EventBusObserverEvent): void => report(observer, event);
     // Opt-in (#196): undefined or <= 0 disables publish tracking entirely —
     // default behavior stays bit-for-bit.
     const drainPublishTimeout = options.drainPublishTimeout !== undefined && options.drainPublishTimeout > 0 ? options.drainPublishTimeout : undefined;
@@ -226,7 +228,7 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
             shutdownSignal = startOptions?.signal ?? defaultSignal;
             // An abort ends reception at once: a delivery that starts a handler with an already
             // aborted `ctx.signal` is neither retried nor safe, while a delivery returned to the
-            // broker is handled after the restart. Handlers that are running are not touched, and
+            // broker may be redelivered. Running handlers see the signal through AbortSignal.any,
             // `stop()` still drains them and disconnects. Before `started` the subscriptions do not
             // exist yet: `start()` applies the abort itself once they do.
             const abortSignal = shutdownSignal;
@@ -434,6 +436,7 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
 
             stopping = true;
             draining = true;
+            const startedAt = performance.now();
 
             stopPromise = (async () => {
                 try {
@@ -448,10 +451,8 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
 
                     // 2. Drain in-flight handlers and (opt-in, #196) in-flight
                     //    publishes CONCURRENTLY with the unsubscribe above —
-                    //    shutdown waits for the slowest of the three, never
-                    //    their sum. The publish drain and the unsubscribe must
-                    //    both finish before adapter.disconnect() below, which
-                    //    would fail the outstanding confirms.
+                    //    the bus awaits subscription settlement unless handlers
+                    //    are abandoned. Disconnect may fail outstanding confirms.
                     // The race timers MUST be cleared after each round: a
                     // leftover ref'd timer would keep the event loop alive for
                     // the full remaining budget after stop() already returned
@@ -474,8 +475,7 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                     // Both drains return what was still unsettled when their own budget ended: a
                     // handler or publish that settles while the other drain goes on is still
                     // reported as abandoned.
-                    // End of the grace window that starts at the abort; the relay wait shares it, so the
-                    // bus budget stays `drainTimeout` + `drainAbortGrace`.
+                    // The relay wait shares the handler grace window when a drain abort occurred.
                     let graceDeadline: number | undefined;
                     const drainHandlers = async (): Promise<number> => {
                         if (inFlight.size > 0 && drainTimeout > 0) {
@@ -545,8 +545,8 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                         return relayPublishes.size;
                     };
                     // The Redis, Kafka and NATS adapters finish closing a subscription only when the
-                    // handler that is running returns. Once `drainAbortGrace` has abandoned a handler,
-                    // that close can never finish, so it is not waited for: the disconnect below ends it.
+                    // handler that is running returns. Skip that wait after abandonment.
+                    // Native disconnect can still wait for outstanding work.
                     const handlersThenClose = async (): Promise<{ handlers: number; relay: number }> => {
                         const handlers = await drainHandlers();
                         const relay = await drainRelay();
@@ -568,6 +568,9 @@ export function createEventBus(options: EventBusOptions): EventBus & EventBusLik
                     inFlightPublishes.clear();
                     relayPublishes.clear();
                     await adapter.disconnect();
+                    if (onStopped) {
+                        report(onStopped, { durationMs: performance.now() - startedAt, abandonedHandlers, abandonedPublishes });
+                    }
                 } finally {
                     started = false;
                     generation++;

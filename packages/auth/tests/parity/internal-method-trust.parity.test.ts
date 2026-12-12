@@ -25,11 +25,49 @@ const internalMethods = getInternalMethods([Echo]);
 
 const errorHandler = () => createErrorHandlerInterceptor({ logErrors: false });
 const jwt = (skipMethods: string[]) => createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, algorithms: ["HS256"], skipMethods });
-const internalAuth = (methods: string[]) => createInternalAuthInterceptor({ internalMethods: methods, trustSource: sharedSecretTrust({ secret: INTERNAL_SECRET, subject: "worker-service", roles: ["worker"] }) });
+const internalAuth = (methods: string[]) =>
+    createInternalAuthInterceptor({ internalMethods: methods, trustSource: sharedSecretTrust({ secret: INTERNAL_SECRET, subject: "worker-service", roles: ["worker"] }) });
 const protoAuthz = () => createProtoAuthzInterceptor({ defaultPolicy: "deny" });
 
 const endUserJwt = async () => ({ authorization: `Bearer ${await createTestJwt({ sub: "end-user" })}` });
 const internalCaller = { "x-internal-secret": INTERNAL_SECRET };
+
+for (const jwtFirst of [true, false]) {
+    const mixed = makeEchoService([
+        { name: "Public", auth: { public: true } },
+        { name: "User", auth: { requires: { roles: ["member"] } } },
+        { name: "Sync", auth: { internal: true } },
+    ]);
+    const user = createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, claimsMapping: { roles: "roles" }, skipMethods: ["acme.v1.Echo/Public", "acme.v1.Echo/Sync"] });
+    const service = internalAuth(getInternalMethods([mixed]));
+    transportParityTest(`parity: dedicated credentials are removed before all handlers (JWT first: ${jwtFirst})`, {
+        services: [echoRoutes(mixed)],
+        interceptors: [
+            errorHandler(),
+            ...(jwtFirst ? [user, service] : [service, user]),
+            protoAuthz(),
+            (next) => async (req) => {
+                assert.equal(req.header.has("x-internal-secret"), false);
+                assert.equal(req.header.get("x-keep"), "visible");
+                return next(req);
+            },
+        ],
+        scenario: async ({ transport }) => {
+            const headers = { "x-internal-secret": "untrusted", "x-keep": "visible" };
+            const token = await createTestJwt({ sub: "member", roles: ["member"] });
+            const open = await callEcho(mixed, transport, { method: "Public", headers });
+            const gated = await callEcho(mixed, transport, { method: "User", headers: { ...headers, authorization: `Bearer ${token}` } });
+            const worker = await callEcho(mixed, transport, { method: "Sync", headers: { ...headers, ...internalCaller } });
+            const rejected = await callEcho(mixed, transport, { method: "Sync", headers });
+            assert.deepStrictEqual(open, { response: { text: "handler ran without an identity" } });
+            assert.deepStrictEqual(gated, { response: { text: 'handler ran as "member"' } });
+            assert.deepStrictEqual(worker, { response: { text: 'handler ran as "worker-service"' } });
+            assert.deepStrictEqual(rejected, { error: { code: Code.Unauthenticated, message: "Untrusted internal request" } });
+            return { response: { open, gated, worker, rejected } };
+        },
+        compare: defaultCompare,
+    });
+}
 
 /** Both transports reject with `Unauthenticated` and the literal text. */
 function rejectedWith(message: string) {
