@@ -51,8 +51,10 @@ import type { AuthContext, InternalAuthInterceptorOptions, InternalTrustSource, 
  * The interceptor removes declared trust headers on every route. Built-in sources
  * declare their configured names. For wrappers and custom sources, set `trustHeaders`.
  * Use dedicated names distinct from user credentials. Run JWT authentication first,
- * then this interceptor and proto authorization. Ingress must still strip untrusted
- * markers before injecting a verified identity.
+ * then this interceptor and proto authorization. Include both `getPublicMethods(services)`
+ * and `getInternalMethods(services)` in JWT `skipMethods`. Pass the internal methods
+ * as `internalMethods` here so calls with only internal credentials reach their verifier.
+ * Ingress must still strip untrusted markers before injecting a verified identity.
  *
  * @param options - Internal auth configuration.
  * @returns ConnectRPC interceptor.
