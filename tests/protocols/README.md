@@ -23,6 +23,14 @@ pnpm test
 PORT=5000 PROTOCOLS=connect,grpc,grpc-web,capnp pnpm start
 ```
 
+To run the same tests and server on Bun after the build and generation steps,
+use the following commands in `tests/protocols` (tested with Bun 1.4.5).
+
+```sh
+bun test --timeout 12000 lab.test.ts
+PORT=5000 PROTOCOLS=connect,grpc,grpc-web,capnp bun main.ts
+```
+
 Generation downloads the schema and the unmodified C++ client, checks both
 SHA-256 hashes, generates JavaScript and declarations, and builds the client.
 The separate lockfile keeps the experiment out of the release workspace.
