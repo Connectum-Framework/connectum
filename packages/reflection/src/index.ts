@@ -3,6 +3,7 @@
  */
 
 // Factory
+export type { ReflectionOptions } from "./descriptorSources.ts";
 export { Reflection } from "./Reflection.ts";
 
 // Utilities
