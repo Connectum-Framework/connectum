@@ -108,7 +108,7 @@ function throwMissingSubject(): never {
  * @throws {TypeError} When `issuer` or `audience` is present and is an empty string, an array with an empty or non-string entry, or another type
  * @throws {RangeError} When `maxTokenAge` is present and is not a finite number greater than 0, or is a blank string
  * @throws {TypeError} When `propagatedClaims` is present and is not an array of non-empty strings
- * @throws {TypeError} When a `claimsMapping` field is not a non-empty string, a non-empty array of non-empty strings or a function
+ * @throws {TypeError} When a defined `claimsMapping` field is neither a string, a non-empty array of non-empty strings nor a function. An empty string leaves that field unmapped.
  * @throws {TypeError} When `typ` is present and is not a non-empty string, or `acceptToken` is present and is not a function
  * @throws {TypeError} When `jwks` is not an object, names an option other than `cooldownDuration`, `cacheMaxAge` or `timeoutDuration`, holds a non-number, or is set without `jwksUri`
  * @throws {RangeError} When `jwks.cooldownDuration` is not a finite number of 0 or more, `jwks.cacheMaxAge` is negative, or `jwks.timeoutDuration` is not a whole number from 1 to 2147483647
