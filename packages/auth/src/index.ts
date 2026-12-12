@@ -45,8 +45,8 @@ export { createJwtAuthInterceptor } from "./jwt-auth-interceptor.ts";
 export { matchesMethodPattern } from "./method-match.ts";
 // Proto-based authorization
 export { createProtoAuthzInterceptor } from "./proto/proto-authz-interceptor.ts";
-export type { ResolvedMethodAuth } from "./proto/reader.ts";
-export { getInternalMethods, getPublicMethods, resolveMethodAuth } from "./proto/reader.ts";
+export type { AuthOrigin, ExplainedMethodAuth, ResolvedMethodAuth } from "./proto/reader.ts";
+export { explainMethodAuth, getInternalMethods, getPublicMethods, resolveMethodAuth } from "./proto/reader.ts";
 export type { ResolvedResourceRule } from "./proto/resource-rules.ts";
 export { ResourceRuleError } from "./proto/resource-rules.ts";
 export { createSessionAuthInterceptor } from "./session-auth-interceptor.ts";

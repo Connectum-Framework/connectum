@@ -6,6 +6,7 @@
   each. The per-package sections below already carry the full detail — do NOT
   duplicate it here. Update (or clear) this file when cutting a new release.
 -->
+- Run `connectum contract describe` in a Buf project to see RPC access rules, event topics and where each setting comes from.
 - **No identity without a usable subject** — an identity whose subject holds no character after the control characters are removed is now refused with `Unauthenticated` by every auth interceptor, whatever produced it and with or without `propagateHeaders`, and a gateway type header of control characters only now falls back to `defaultType`.
 - Per-object authorization in the contract: declare `resources { action, id_field, type }` on a method and `createProtoAuthzInterceptor` asks your `resourceAuthorizer` (OpenFGA, SpiceDB, OPA, Cedar, Cerbos or your own) before the handler runs, instead of every handler repeating the check.
 - **Roles and scopes from any identity provider** — `claimsMapping` reads a claim named like a URL (segment arrays), ZITADEL role maps (`claimKeys`), space-delimited scope strings and functions, the gateway declares its header format (`json`, `base64-json`), and `typ` / `acceptToken` refuse an ID token sent as an access token; a claim that is present but unreadable now fails with `Unauthenticated` instead of silently giving no roles.
