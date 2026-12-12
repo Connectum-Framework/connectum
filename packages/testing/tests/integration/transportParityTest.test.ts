@@ -117,8 +117,8 @@ describe("defaultCompare", () => {
         }
 
         it("an error on one transport only", () => {
-            assert.throws(() => defaultCompare({ error: base }, { response: { ok: 1 } }), /mismatch/);
-            assert.throws(() => defaultCompare({ response: { ok: 1 } }, { error: base }), /mismatch/);
+            assert.throws(() => defaultCompare({ error: base }, {}), /error shape mismatch/);
+            assert.throws(() => defaultCompare({}, { error: base }), /error shape mismatch/);
         });
     });
 
@@ -191,6 +191,8 @@ describe("defaultCompare", () => {
         it("error metadata: reported on one side only still differs from an error that reports none", () => {
             const base = { code: 5, message: "nope" };
             assert.throws(() => defaultCompare({ error: { ...base, metadata: { "x-tag": "a" } } }, { error: base }), /error shape mismatch/);
+            assert.throws(() => defaultCompare({ error: { ...base, metadata: {} } }, { error: base }), /error shape mismatch/);
+            defaultCompare({ error: { ...base, metadata: {} } }, { error: { ...base, metadata: { "grpc-status": "5" } } });
             defaultCompare({ error: base }, { error: base });
         });
     });

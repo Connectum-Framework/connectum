@@ -355,23 +355,20 @@ describe("createTestServer option validation", () => {
 		assert.strictEqual(ran, false);
 	});
 
-	it("is a compile-time error to pass a value that is not a service, an interceptor or a protocol", () => {
-		// The assertions below are the type-level contract: each line must NOT compile.
-		// Nothing runs: createTestServer is not called.
-		const compileOnly = () => {
-			// @ts-expect-error a string is not a service definition
-			void createTestServer({ services: ["not-a-service"] });
-			// @ts-expect-error a number is not a service definition
-			void createTestServer({ services: [42] });
-			// @ts-expect-error null is not a service definition
-			void createTestServer({ services: [null] });
-			// @ts-expect-error a string is not an interceptor
-			void createTestServer({ services: [echoRoutes], interceptors: ["x"] });
-			// @ts-expect-error a string is not a protocol registration
-			void createTestServer({ services: [echoRoutes], protocols: ["x"] });
-		};
-		assert.strictEqual(typeof compileOnly, "function");
-	});
+	// TypeScript must reject these options. Never start a server with them.
+	const invalidServerOptions = () => {
+		// @ts-expect-error a string is not a service definition
+		void createTestServer({ services: ["not-a-service"] });
+		// @ts-expect-error a number is not a service definition
+		void createTestServer({ services: [42] });
+		// @ts-expect-error null is not a service definition
+		void createTestServer({ services: [null] });
+		// @ts-expect-error a string is not an interceptor
+		void createTestServer({ services: [echoRoutes], interceptors: ["x"] });
+		// @ts-expect-error a string is not a protocol registration
+		void createTestServer({ services: [echoRoutes], protocols: ["x"] });
+	};
+	void invalidServerOptions;
 
 	it("accepts what the shipped factories return, as the documentation passes them", async () => {
 		// Type-level contract: the return types of the real factories fit the typed lists.

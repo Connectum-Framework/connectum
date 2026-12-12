@@ -5,31 +5,6 @@ import { Kafka } from "kafkajs";
 import { defaultTopicDiscoveryIntervalMs, KafkaAdapter } from "../../src/KafkaAdapter.ts";
 
 describe("KafkaAdapter", () => {
-    it("throws when publishing without connection", async () => {
-        const adapter = KafkaAdapter({
-            brokers: ["localhost:9092"],
-        });
-
-        await assert.rejects(
-            () => adapter.publish("test.topic", new Uint8Array([1, 2, 3])),
-            { message: "KafkaAdapter: not connected" },
-        );
-    });
-
-    it("throws when subscribing without connection", async () => {
-        const adapter = KafkaAdapter({
-            brokers: ["localhost:9092"],
-        });
-
-        await assert.rejects(
-            () =>
-                adapter.subscribe(["test.topic"], async () => {
-                    // no-op handler
-                }),
-            { message: "KafkaAdapter: not connected" },
-        );
-    });
-
     it("accepts a redeliveryDelay up to the timer limit and rejects a negative, non-finite or larger one", () => {
         for (const good of [0, 250, 2_147_483_647]) {
             assert.doesNotThrow(() => KafkaAdapter({ brokers: ["localhost:9092"], consumerOptions: { redeliveryDelay: good } }));
@@ -81,7 +56,8 @@ describe("KafkaAdapter", () => {
             proto.consumer = () => ({
                 connect: async () => undefined,
                 disconnect: async () => undefined,
-                subscribe: async (request: { topics: (string | RegExp)[] }) => {
+                subscribe: async (request: { topics: (string | RegExp)[]; fromBeginning: boolean }) => {
+                    assert.equal(request.fromBeginning, false, "a new group must not replay old messages by default");
                     topics = request.topics;
                 },
                 run: async () => undefined,

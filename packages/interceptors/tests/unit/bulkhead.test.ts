@@ -279,29 +279,6 @@ describe("bulkhead interceptor", () => {
         assert.strictEqual(maxActive, 1);
     });
 
-    it("should run queued requests one at a time after the active one finishes", async () => {
-        const interceptor = createBulkheadInterceptor({ capacity: 1, queueSize: 2 });
-
-        const events: string[] = [];
-        const next = mock.fn(async (req: any) => {
-            events.push(`start ${req.id}`);
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            events.push(`end ${req.id}`);
-            return { message: { result: req.id } };
-        });
-
-        const base = createMockRequest({ service: "test.Service", method: "Method", message: { field: "value" } });
-        const handler = interceptor(next as any);
-
-        await Promise.all([1, 2, 3].map((id) => handler({ ...base, id })));
-
-        // A queued request starts only after the one holding the single slot has finished.
-        // Which queued request goes first is deliberately not asserted: no document promises an order.
-        const startsAndEnds = events.map((e) => e.split(" ")[0]);
-        assert.deepStrictEqual(startsAndEnds, ["start", "end", "start", "end", "start", "end"]);
-        assert.deepStrictEqual(events.filter((e) => e.startsWith("start")).sort(), ["start 1", "start 2", "start 3"]);
-    });
-
     for (const [label, capacity, got] of [
         ["zero", 0, "0"],
         ["negative", -1, "-1"],
@@ -530,6 +507,33 @@ describe("bulkhead interceptor", () => {
             assert.deepStrictEqual(downstream.started, ["live"]);
             downstream.release("live");
             await live;
+        });
+
+        it("preserves FIFO and frees the exact queue position when a middle waiter cancels", async () => {
+            const downstream = gatedDownstream();
+            const guarded = createBulkheadInterceptor({ capacity: 1, queueSize: 3 })(downstream.next as any);
+            const cancelC = new AbortController();
+            const a = guarded(request("A"));
+            const b = guarded(request("B"));
+            const c = guarded(request("C", cancelC.signal));
+            const d = guarded(request("D"));
+            await flush();
+            cancelC.abort();
+            const cancelled = await peek(c);
+            assert.ok(cancelled.status === "rejected");
+            assertConnectError(cancelled.reason, Code.Canceled);
+            const e = guarded(request("E"));
+            assert.strictEqual((await peek(e)).status, "pending");
+
+            const expected: string[] = [];
+            for (const [name, call] of [["A", a], ["B", b], ["D", d], ["E", e]] as const) {
+                expected.push(name);
+                assert.deepStrictEqual(downstream.started, expected);
+                downstream.release(name);
+                assert.strictEqual((await peek(call)).status, "fulfilled");
+                await flush();
+            }
+            assert.deepStrictEqual(downstream.started, expected);
         });
 
         it("should hand the freed slot to the next live waiter when the head waiter is cancelled", async () => {

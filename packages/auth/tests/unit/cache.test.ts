@@ -7,15 +7,22 @@ import { describe, it } from "node:test";
 import { LruCache } from "../../src/cache.ts";
 
 describe("LruCache", () => {
-    it("should store and retrieve values", () => {
-        const cache = new LruCache<string>({ ttl: 60_000 });
-        cache.set("key1", "value1");
-        assert.strictEqual(cache.get("key1"), "value1");
-    });
-
-    it("should return undefined for missing keys", () => {
-        const cache = new LruCache<string>({ ttl: 60_000 });
+    it("refreshes recency on replacement without evicting a neighbour at capacity", () => {
+        const cache = new LruCache<string>({ ttl: 60_000, maxSize: 2 });
         assert.strictEqual(cache.get("missing"), undefined);
+        cache.set("a", "first");
+        cache.set("b", "second");
+        cache.set("b", "updated");
+        assert.strictEqual(cache.size, 2);
+        assert.strictEqual(cache.get("a"), "first");
+        assert.strictEqual(cache.get("b"), "updated");
+
+        // Reading a after this write would itself refresh its position.
+        cache.set("a", "newest");
+        cache.set("c", "third");
+        assert.strictEqual(cache.get("b"), undefined);
+        assert.strictEqual(cache.get("a"), "newest");
+        assert.strictEqual(cache.get("c"), "third");
     });
 
     it("should expire entries after TTL", () => {

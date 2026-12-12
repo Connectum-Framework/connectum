@@ -95,14 +95,13 @@ function controlledRequests() {
 
 const WITHIN_MS = 1000;
 
-/** Resolves with "ended" when the promise settles in time, "hung" otherwise. */
-async function endsWithin<T>(promise: Promise<T>, ms = WITHIN_MS): Promise<"ended" | "hung"> {
+async function within<T>(promise: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
-    const hung = new Promise<"hung">((resolve) => {
-        timer = setTimeout(() => resolve("hung"), ms);
+    const hung = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("reflection stream stalled")), WITHIN_MS);
     });
     try {
-        return await Promise.race([promise.then(() => "ended" as const, () => "ended" as const), hung]);
+        return await Promise.race([promise, hung]);
     } finally {
         clearTimeout(timer);
     }
@@ -110,7 +109,7 @@ async function endsWithin<T>(promise: Promise<T>, ms = WITHIN_MS): Promise<"ende
 
 for (const version of VERSIONS) {
     describe(`${version.typeName} stream`, () => {
-        function start(signal: AbortSignal, source: ReturnType<typeof controlledRequests>) {
+        function start(signal: AbortSignal, source: { requests: AsyncIterable<unknown> }) {
             const handler = handlers().get(version.typeName);
             assert.ok(handler, `${version.typeName} must be mounted`);
             const iterator = handler(source.requests, { signal })[Symbol.asyncIterator]();
@@ -132,8 +131,8 @@ for (const version of VERSIONS) {
             await new Promise((resolve) => setTimeout(resolve, 20));
             controller.abort();
 
-            assert.strictEqual(await endsWithin(next), "ended", "the stream must end after the abort, not wait for the client");
-            assert.deepStrictEqual(await next, { done: true, value: undefined });
+            assert.deepStrictEqual(await within(next), { done: true, value: undefined });
+            assert.strictEqual(source.returnCalls, 1);
         });
 
         it("ends at once when the signal was already aborted", async () => {
@@ -142,22 +141,26 @@ for (const version of VERSIONS) {
             const source = controlledRequests();
             const iterator = start(controller.signal, source);
 
-            assert.strictEqual(await endsWithin(iterator.next()), "ended");
+            assert.deepStrictEqual(await within(iterator.next()), { done: true, value: undefined });
         });
 
-        it("releases the request iterator it stopped reading", async () => {
-            const controller = new AbortController();
-            const source = controlledRequests();
-            const iterator = start(controller.signal, source);
-            const next = iterator.next();
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            controller.abort();
-            assert.strictEqual(await endsWithin(next), "ended");
-
-            assert.ok(source.returnCalls >= 1, "the request iterator must be closed so its source can release the call");
-        });
-
-        it("leaves no unhandled rejection when the abandoned request iterator fails later", async () => {
+        it("ends without waiting for close and handles a late failure of the abandoned read", async () => {
+            const reading = Promise.withResolvers<void>();
+            const read = Promise.withResolvers<IteratorResult<unknown>>();
+            const close = Promise.withResolvers<IteratorResult<unknown>>();
+            let closes = 0;
+            const requests: AsyncIterable<unknown> = {
+                [Symbol.asyncIterator]: () => ({
+                    next() {
+                        reading.resolve();
+                        return read.promise;
+                    },
+                    return() {
+                        closes++;
+                        return close.promise;
+                    },
+                }),
+            };
             const unhandled: unknown[] = [];
             const record = (reason: unknown): void => {
                 unhandled.push(reason);
@@ -165,17 +168,19 @@ for (const version of VERSIONS) {
             process.on("unhandledRejection", record);
             try {
                 const controller = new AbortController();
-                const source = controlledRequests();
-                const iterator = start(controller.signal, source);
-                const next = iterator.next();
-                await new Promise((resolve) => setTimeout(resolve, 20));
+                const next = start(controller.signal, { requests }).next();
+                await within(reading.promise);
                 controller.abort();
-                assert.strictEqual(await endsWithin(next), "ended");
+                assert.deepStrictEqual(await within(next), { done: true, value: undefined });
+                assert.strictEqual(closes, 1);
 
-                // The read the handler gave up on rejects afterwards, as a reset stream does.
-                source.fail(new Error("stream reset"));
-                await new Promise((resolve) => setTimeout(resolve, 50));
+                // A reset can reject both operations after the caller has already left.
+                read.reject(new Error("stream reset"));
+                close.reject(new Error("close failed"));
+                await new Promise<void>((resolve) => setImmediate(resolve));
             } finally {
+                read.resolve({ done: true, value: undefined });
+                close.resolve({ done: true, value: undefined });
                 process.off("unhandledRejection", record);
             }
             assert.deepStrictEqual(unhandled, []);

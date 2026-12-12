@@ -43,7 +43,7 @@ describe("gateway-auth-interceptor", () => {
                     }),
                     (err: unknown) => {
                         assert.ok(err instanceof Error);
-                        assert.ok(err.message.includes("headerMapping.subject"), err.message);
+                        assert.match(err.message, /requires headerMapping\.subject/);
                         return true;
                     },
                 );
@@ -58,7 +58,7 @@ describe("gateway-auth-interceptor", () => {
                 }),
                 (err: unknown) => {
                     assert.ok(err instanceof Error);
-                    assert.ok(err.message.includes("expectedValues"));
+                    assert.match(err.message, /non-empty trustSource\.expectedValues/);
                     return true;
                 },
             );

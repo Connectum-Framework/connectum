@@ -24,6 +24,7 @@ process.env.OTEL_LOGS_EXPORTER = "none";
 
 import assert from "node:assert";
 import { describe, it } from "node:test";
+import type { Histogram, Meter } from "@opentelemetry/api";
 import * as semconv from "@opentelemetry/semantic-conventions/incubating";
 import * as attributes from "../../src/attributes.ts";
 import {
@@ -46,31 +47,6 @@ import {
 	createRpcClientMetrics,
 	createRpcServerMetrics,
 } from "../../src/metrics.ts";
-
-// ---------------------------------------------------------------------------
-// Mock Meter helper
-// ---------------------------------------------------------------------------
-
-interface RecordedHistogram {
-	name: string;
-	options: { unit?: string; description?: string } | undefined;
-}
-
-function createMockMeter() {
-	const histograms: RecordedHistogram[] = [];
-	return {
-		meter: {
-			createHistogram(
-				name: string,
-				options?: { unit?: string; description?: string },
-			) {
-				histograms.push({ name, options });
-				return { record() {} };
-			},
-		} as any,
-		histograms,
-	};
-}
 
 // ---------------------------------------------------------------------------
 // 1. RPC event names
@@ -98,15 +74,6 @@ describe("Semantic Conventions: RPC event attributes", () => {
 	it("ATTR_RPC_MESSAGE_UNCOMPRESSED_SIZE should equal 'rpc.message.uncompressed_size'", () => {
 		assert.strictEqual(ATTR_RPC_MESSAGE_UNCOMPRESSED_SIZE, semconv.ATTR_RPC_MESSAGE_UNCOMPRESSED_SIZE);
 	});
-
-	it("the event attributes are exactly the registry's type, id and uncompressed size", () => {
-		// A set comparison, not a prefix check: a constant renamed to another
-		// 'rpc.message.*' key, or a fourth key added, changes the set.
-		assert.deepStrictEqual(
-			[ATTR_RPC_MESSAGE_TYPE, ATTR_RPC_MESSAGE_ID, ATTR_RPC_MESSAGE_UNCOMPRESSED_SIZE].sort(),
-			[semconv.ATTR_RPC_MESSAGE_TYPE, semconv.ATTR_RPC_MESSAGE_ID, semconv.ATTR_RPC_MESSAGE_UNCOMPRESSED_SIZE].sort(),
-		);
-	});
 });
 
 // ---------------------------------------------------------------------------
@@ -114,153 +81,29 @@ describe("Semantic Conventions: RPC event attributes", () => {
 // ---------------------------------------------------------------------------
 
 describe("Semantic Conventions: metric names", () => {
-	describe("RPC server metrics", () => {
-		it("should create 'rpc.server.call.duration' histogram with unit 's'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcServerMetrics(meter);
+	for (const [side, createMetrics, duration, request, response] of [
+		["server", createRpcServerMetrics, semconv.METRIC_RPC_SERVER_CALL_DURATION, semconv.METRIC_RPC_SERVER_REQUEST_SIZE, semconv.METRIC_RPC_SERVER_RESPONSE_SIZE],
+		["client", createRpcClientMetrics, semconv.METRIC_RPC_CLIENT_CALL_DURATION, semconv.METRIC_RPC_CLIENT_REQUEST_SIZE, semconv.METRIC_RPC_CLIENT_RESPONSE_SIZE],
+	] as const) {
+		it(`maps each ${side} field to its own histogram with the specified unit`, () => {
+			const created = new Map<Histogram, [string, string | undefined]>();
+			const meter: Pick<Meter, "createHistogram"> = {
+				createHistogram(name, options) {
+					const instrument = { record() {} };
+					created.set(instrument, [name, options?.unit]);
+					return instrument;
+				},
+			};
+			const metrics = createMetrics(meter as Meter);
 
-			const duration = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_SERVER_CALL_DURATION,
-			);
-			assert.ok(duration, "rpc.server.call.duration histogram must exist");
-			assert.strictEqual(
-				duration.options?.unit,
-				"s",
-				"Duration unit must be 's' (seconds)",
-			);
+			// A list of names alone would miss a swap of the request and response instruments.
+			assert.strictEqual(created.size, 3);
+			assert.deepStrictEqual(Object.keys(metrics).sort(), ["callDuration", "requestSize", "responseSize"]);
+			assert.deepStrictEqual(created.get(metrics.callDuration), [duration, "s"]);
+			assert.deepStrictEqual(created.get(metrics.requestSize), [request, "By"]);
+			assert.deepStrictEqual(created.get(metrics.responseSize), [response, "By"]);
 		});
-
-		it("should create 'rpc.server.request.size' histogram with unit 'By'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcServerMetrics(meter);
-
-			const requestSize = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_SERVER_REQUEST_SIZE,
-			);
-			assert.ok(requestSize, "rpc.server.request.size histogram must exist");
-			assert.strictEqual(
-				requestSize.options?.unit,
-				"By",
-				"Request size unit must be 'By' (bytes)",
-			);
-		});
-
-		it("should create 'rpc.server.response.size' histogram with unit 'By'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcServerMetrics(meter);
-
-			const responseSize = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_SERVER_RESPONSE_SIZE,
-			);
-			assert.ok(responseSize, "rpc.server.response.size histogram must exist");
-			assert.strictEqual(
-				responseSize.options?.unit,
-				"By",
-				"Response size unit must be 'By' (bytes)",
-			);
-		});
-
-		it("should create exactly 3 server histograms", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcServerMetrics(meter);
-
-			assert.strictEqual(
-				histograms.length,
-				3,
-				"createRpcServerMetrics should create exactly 3 histograms",
-			);
-		});
-	});
-
-	describe("RPC client metrics", () => {
-		it("should create 'rpc.client.call.duration' histogram with unit 's'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcClientMetrics(meter);
-
-			const duration = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_CLIENT_CALL_DURATION,
-			);
-			assert.ok(duration, "rpc.client.call.duration histogram must exist");
-			assert.strictEqual(
-				duration.options?.unit,
-				"s",
-				"Duration unit must be 's' (seconds)",
-			);
-		});
-
-		it("should create 'rpc.client.request.size' histogram with unit 'By'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcClientMetrics(meter);
-
-			const requestSize = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_CLIENT_REQUEST_SIZE,
-			);
-			assert.ok(requestSize, "rpc.client.request.size histogram must exist");
-			assert.strictEqual(
-				requestSize.options?.unit,
-				"By",
-				"Request size unit must be 'By' (bytes)",
-			);
-		});
-
-		it("should create 'rpc.client.response.size' histogram with unit 'By'", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcClientMetrics(meter);
-
-			const responseSize = histograms.find(
-				(h) => h.name === semconv.METRIC_RPC_CLIENT_RESPONSE_SIZE,
-			);
-			assert.ok(responseSize, "rpc.client.response.size histogram must exist");
-			assert.strictEqual(
-				responseSize.options?.unit,
-				"By",
-				"Response size unit must be 'By' (bytes)",
-			);
-		});
-
-		it("should create exactly 3 client histograms", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcClientMetrics(meter);
-
-			assert.strictEqual(
-				histograms.length,
-				3,
-				"createRpcClientMetrics should create exactly 3 histograms",
-			);
-		});
-	});
-
-	describe("metric set", () => {
-		// The whole (name, unit) set is compared, so an extra or renamed instrument is
-		// visible; a prefix check would pass for any name under the namespace.
-		it("the server instruments are exactly the registry's duration, request size and response size", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcServerMetrics(meter);
-
-			assert.deepStrictEqual(
-				histograms.map((h) => [h.name, h.options?.unit]).sort(),
-				[
-					[semconv.METRIC_RPC_SERVER_CALL_DURATION, "s"],
-					[semconv.METRIC_RPC_SERVER_REQUEST_SIZE, "By"],
-					[semconv.METRIC_RPC_SERVER_RESPONSE_SIZE, "By"],
-				].sort(),
-			);
-		});
-
-		it("the client instruments are exactly the registry's duration, request size and response size", () => {
-			const { meter, histograms } = createMockMeter();
-			createRpcClientMetrics(meter);
-
-			assert.deepStrictEqual(
-				histograms.map((h) => [h.name, h.options?.unit]).sort(),
-				[
-					[semconv.METRIC_RPC_CLIENT_CALL_DURATION, "s"],
-					[semconv.METRIC_RPC_CLIENT_REQUEST_SIZE, "By"],
-					[semconv.METRIC_RPC_CLIENT_RESPONSE_SIZE, "By"],
-				].sort(),
-			);
-		});
-	});
+	}
 });
 
 // ---------------------------------------------------------------------------

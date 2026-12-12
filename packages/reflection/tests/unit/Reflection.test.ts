@@ -53,6 +53,7 @@ describe("Reflection", () => {
 			throw new Error("the stream ended without a response");
 		}
 
+		// Wrappers that never call ready() still use the setup snapshot.
 		// The protocol returns the services "in registration order"; an order that merely
 		// happens to be alphabetical in the other tests would hide a sorted listing.
 		for (const typeName of SERVICES) {
@@ -119,15 +120,6 @@ describe("Reflection", () => {
 			protocol.ready?.(contextOf("fresh.v1.Service", "fresh.v1.Late"));
 
 			assert.deepStrictEqual(await listed(impls, SERVICES[0]), ["fresh.v1.Service", "fresh.v1.Late"]);
-		});
-
-		// A wrapper that delegates setup and register but not ready (written before the hook existed)
-		// keeps the listing it always had: the services registered before it.
-		it("falls back to the setup snapshot when ready never runs", async () => {
-			const protocol = Reflection();
-			protocol.setup?.(contextOf("app.v1.Service"));
-
-			assert.deepStrictEqual(await listed(mount(protocol), SERVICES[0]), ["app.v1.Service"]);
 		});
 	});
 

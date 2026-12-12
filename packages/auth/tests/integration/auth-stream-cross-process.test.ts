@@ -33,6 +33,7 @@ import {
     type Observation,
     type Pace,
     runConcurrentPairs,
+    STREAM_DEADLINE_MS,
     StreamingService,
     startJwksIssuer,
     type Transport,
@@ -211,7 +212,7 @@ describe("server in its own process, RS256/ES256 tokens verified through a remot
                     tags.push(tag);
                     const headers = { ...(await setup.headersFor(identity)), "x-tag": tag };
                     const abort = new AbortController();
-                    const options = how === "abort" ? { headers, signal: abort.signal } : { headers, timeoutMs: 1_000 };
+                    const options = how === "abort" ? { headers, signal: abort.signal } : { headers, timeoutMs: STREAM_DEADLINE_MS };
                     const first = create(ItemSchema, { value: tag });
                     const controlled = pace === "slow-await" && how === "abort";
                     if (controlled) {
@@ -238,7 +239,7 @@ describe("server in its own process, RS256/ES256 tokens verified through a remot
                         if (how === "abort") {
                             abort.abort();
                         } else {
-                            await sleep(1_100);
+                            await sleep(STREAM_DEADLINE_MS + 100);
                         }
                         await assert.rejects(iterator.next(), ended);
                     }

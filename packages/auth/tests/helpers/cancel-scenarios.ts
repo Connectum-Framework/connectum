@@ -36,6 +36,7 @@ import {
     identitiesFor,
     type Pace,
     type Probe,
+    STREAM_DEADLINE_MS,
     type StreamingClient,
     startJwksIssuer,
     type TestServer,
@@ -46,12 +47,6 @@ import {
 const ITERATIONS = Number(process.env.AUTH_STREAM_CANCEL_ITERATIONS ?? 25);
 /** Rounds started together: enough overlap to interleave calls, few enough to stay clear of HTTP/2 reset-flood protection. */
 const WAVE = 13;
-/**
- * Generous: the first message of a cold call takes well over 100 ms, and it must arrive before the deadline.
- * One second was not enough when three copies of the suite ran side by side on a machine with a load average
- * near 50: the first message then arrived after the deadline and the call failed before it could be ended.
- */
-const DEADLINE_MS = 2_000;
 
 type EndKind = "server" | "bidi";
 /** The ways a call can end before the handler is done. */
@@ -92,7 +87,7 @@ async function endCall(
 ): Promise<void> {
     if (mode === "abort-during-pending-next") pulls.arm(tag);
     const abort = new AbortController();
-    const iterator = open(client, kind, headers, tag, mode === "deadline" ? { timeoutMs: DEADLINE_MS } : { signal: abort.signal });
+    const iterator = open(client, kind, headers, tag, mode === "deadline" ? { timeoutMs: STREAM_DEADLINE_MS } : { signal: abort.signal });
     const swallowed = (error: unknown) => {
         const code = ConnectError.from(error).code;
         assert.ok(code === Code.Canceled || code === Code.DeadlineExceeded, `unexpected failure ${Code[code]}: ${String(error)}`);
@@ -117,7 +112,7 @@ async function endCall(
             break;
         }
         case "deadline":
-            await sleep(DEADLINE_MS + 60);
+            await sleep(STREAM_DEADLINE_MS + 60);
             await iterator.next().then(() => {}, swallowed);
             break;
         case "early-break":
