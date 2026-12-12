@@ -109,6 +109,8 @@ auditConfig:
     - GHSA-vfj7-8cjw-p6xm
 
 patchedDependencies:
+  # pnpm exec needs the binary name. Remove once release:contract passes without this patch.
+  '@changesets/format@0.1.3': patches/@changesets__format@0.1.3.patch
   # Remove when TypeDoc no longer calls the private Minimatch.matchOne.
   # Verify traversal with node --test scripts/typedoc-glob.test.mjs on upgrades.
   typedoc@0.28.20: patches/typedoc@0.28.20.patch
