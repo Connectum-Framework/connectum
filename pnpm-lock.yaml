@@ -28,11 +28,11 @@ catalogs:
       specifier: ^20.4.1
       version: 20.5.3
     '@connectrpc/connect':
-      specifier: ^2.3.2
-      version: 2.3.2
+      specifier: ^2.4.1
+      version: 2.4.1
     '@connectrpc/connect-node':
-      specifier: ^2.3.2
-      version: 2.3.2
+      specifier: ^2.4.1
+      version: 2.4.1
     '@connectrpc/validate':
       specifier: ^0.2.0
       version: 0.2.0
@@ -233,10 +233,10 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/core':
         specifier: workspace:^
         version: link:../core
@@ -269,10 +269,10 @@ importers:
         version: 1.9.0
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       citty:
         specifier: ^0.2.2
         version: 0.2.2
@@ -322,10 +322,10 @@ importers:
         version: 2.17.0
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       c8:
         specifier: 'catalog:'
         version: 10.1.3
@@ -352,7 +352,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectum/core':
         specifier: workspace:^
         version: link:../core
@@ -491,10 +491,10 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/core':
         specifier: workspace:^
         version: link:../core
@@ -515,7 +515,7 @@ importers:
         version: 1.2.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/validate':
         specifier: 'catalog:'
-        version: 0.2.0(@bufbuild/protobuf@2.17.0)(@bufbuild/protovalidate@1.2.0(@bufbuild/protobuf@2.17.0))(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 0.2.0(@bufbuild/protobuf@2.17.0)(@bufbuild/protovalidate@1.2.0(@bufbuild/protobuf@2.17.0))(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       cockatiel:
         specifier: ^4.0.0
         version: 4.0.0
@@ -528,10 +528,10 @@ importers:
         version: 2.17.0
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/core':
         specifier: workspace:^
         version: link:../core
@@ -616,10 +616,10 @@ importers:
         version: 2.17.0
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/auth':
         specifier: workspace:^
         version: link:../auth
@@ -683,10 +683,10 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/core':
         specifier: workspace:^
         version: link:../core
@@ -713,7 +713,7 @@ importers:
         version: 2.17.0
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@exodus/test':
         specifier: 'catalog:'
         version: 1.0.0-rc.117
@@ -759,10 +759,10 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)
       '@connectrpc/connect-node':
         specifier: 'catalog:'
-        version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+        version: 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@connectum/healthcheck':
         specifier: workspace:^
         version: link:../healthcheck
@@ -1182,15 +1182,15 @@ packages:
     resolution: {integrity: sha512-ZJoS8oSq2CAZEpc/YI9SulLrdiIyXeHb/OGqGrkUP6Q7YV+0ouNAa7GjqRdXeQPncHQIDz/jbCTlHScvYvO/gA==}
     engines: {node: '>=v18'}
 
-  '@connectrpc/connect-node@2.3.2':
-    resolution: {integrity: sha512-UikFym5jBGgh6b8HYJALedeBxf5utsGNSFA37iRm4JcCX/9Zr15p+8AVJLtP2Wjd3veoO97xJx7OTheXC1a5vQ==}
+  '@connectrpc/connect-node@2.4.1':
+    resolution: {integrity: sha512-5fq5fnDwO/MK5geNMqPm3pGw3Ayumz6mBqkucqAhSV9rxC2ZMvQOXLLl3jRAikGW3juZl3HV2ll1UXCaTRklWA==}
     engines: {node: '>=22'}
     peerDependencies:
       '@bufbuild/protobuf': ^2.17.0
-      '@connectrpc/connect': 2.3.2
+      '@connectrpc/connect': 2.4.1
 
-  '@connectrpc/connect@2.3.2':
-    resolution: {integrity: sha512-xW3AvCokl4BSnf8V5aiucC+W7Z/c1rtc3vIw5kZNVEWt74kt0yRFUtQOHOXvbBH/J7X99jZMyZxYOOvKzOFrHQ==}
+  '@connectrpc/connect@2.4.1':
+    resolution: {integrity: sha512-Ks663P4Zr4+VEkiw5MNW0egdpZ7u6XBN2SIeWilzQr83/wgoxc4N2tILJhFdj7HH4i3XfrTZwvkK9OTiiuk7RA==}
     peerDependencies:
       '@bufbuild/protobuf': ^2.17.0
 
@@ -3884,20 +3884,20 @@ snapshots:
       conventional-commits-parser: 6.4.0
       picocolors: 1.1.1
 
-  '@connectrpc/connect-node@2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))':
+  '@connectrpc/connect-node@2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
-      '@connectrpc/connect': 2.3.2(@bufbuild/protobuf@2.17.0)
+      '@connectrpc/connect': 2.4.1(@bufbuild/protobuf@2.17.0)
 
-  '@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0)':
+  '@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0)':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
 
-  '@connectrpc/validate@0.2.0(@bufbuild/protobuf@2.17.0)(@bufbuild/protovalidate@1.2.0(@bufbuild/protobuf@2.17.0))(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))':
+  '@connectrpc/validate@0.2.0(@bufbuild/protobuf@2.17.0)(@bufbuild/protovalidate@1.2.0(@bufbuild/protobuf@2.17.0))(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@bufbuild/protovalidate': 1.2.0(@bufbuild/protobuf@2.17.0)
-      '@connectrpc/connect': 2.3.2(@bufbuild/protobuf@2.17.0)
+      '@connectrpc/connect': 2.4.1(@bufbuild/protobuf@2.17.0)
 
   '@conventional-changelog/git-client@2.7.0(conventional-commits-parser@6.4.0)':
     dependencies:

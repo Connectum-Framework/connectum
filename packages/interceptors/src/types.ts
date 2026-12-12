@@ -156,6 +156,14 @@ export interface SerializerOptions {
  */
 export interface RetryOptions {
     /**
+     * Only retry methods declaring `idempotency_level = IDEMPOTENT` or
+     * `NO_SIDE_EFFECTS` in their protobuf contract. An undeclared method
+     * runs once. This option does not deduplicate requests.
+     * @default false
+     */
+    idempotentOnly?: boolean;
+
+    /**
      * Maximum number of retries after the initial attempt.
      * Non-negative finite fractional values retain the retry-count comparison:
      * for example, 0.5 allows one retry. NaN, Infinity and negative values are refused.

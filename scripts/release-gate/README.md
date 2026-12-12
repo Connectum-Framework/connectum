@@ -1,5 +1,9 @@
 # Release publish-boundary gate
 
+Run `pnpm release:gate` for the minimum Connect pair. Run
+`pnpm release:gate --workspace-connect` to test the exact versions installed
+in `packages/core` against the same packed consumer fixture.
+
 Validates the framework **as a third-party consumer experiences it**, against the
 **packed** artifacts — not against `src/` or in-workspace `dist/`. This catches
 publish-boundary defects that the framework build, `tsc`, and the (type-stripped)

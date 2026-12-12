@@ -8,6 +8,7 @@
  */
 
 import { setTimeout as delay } from "node:timers/promises";
+import { MethodOptions_IdempotencyLevel as Idempotency } from "@bufbuild/protobuf/wkt";
 import type { Interceptor } from "@connectrpc/connect";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { IBackoff, IBackoffFactory, IRetryBackoffContext } from "cockatiel";
@@ -30,7 +31,8 @@ import { MAX_TIMER_MS, requireBoolean, requireConnectCodes, requireFiniteNumber,
  * `maxDelay`. The delays are randomized, so exact values and multipliers are not
  * guaranteed.
  *
- * Use retries only for idempotent operations. Streaming is skipped by default;
+ * Set `idempotentOnly: true` to require an explicit protobuf idempotency
+ * declaration before retrying. Streaming is skipped by default;
  * opting in retries opening failures, not errors while consuming an opened stream.
  *
  * `maxRetries` must be a finite number of at least 0 (fractions allowed);
@@ -52,6 +54,7 @@ import { MAX_TIMER_MS, requireBoolean, requireConnectCodes, requireFiniteNumber,
  *   services: [myRoutes],
  *   interceptors: [
  *     createRetryInterceptor({
+ *       idempotentOnly: true,
  *       maxRetries: 3,
  *       initialDelay: 200,
  *       maxDelay: 5000,
@@ -65,10 +68,18 @@ import { MAX_TIMER_MS, requireBoolean, requireConnectCodes, requireFiniteNumber,
  */
 export function createRetryInterceptor(options: RetryOptions = {}): Interceptor {
     requireOptionsObject({ caller: "createRetryInterceptor", value: options });
-    const { maxRetries = 3, initialDelay = 200, maxDelay = 5000, skipStreaming = true, retryableCodes = [Code.Unavailable, Code.ResourceExhausted] } = options;
+    const {
+        maxRetries = 3,
+        initialDelay = 200,
+        maxDelay = 5000,
+        skipStreaming = true,
+        idempotentOnly = false,
+        retryableCodes = [Code.Unavailable, Code.ResourceExhausted],
+    } = options;
 
     // Validate options
     requireBoolean({ caller: "createRetryInterceptor", option: "skipStreaming", value: skipStreaming });
+    requireBoolean({ caller: "createRetryInterceptor", option: "idempotentOnly", value: idempotentOnly });
     requireConnectCodes({ caller: "createRetryInterceptor", option: "retryableCodes", value: retryableCodes });
     // A fractional budget stays valid: it is compared with the number of retries made.
     requireFiniteNumber({ caller: "createRetryInterceptor", option: "maxRetries", value: maxRetries, min: 0 });
@@ -103,6 +114,13 @@ export function createRetryInterceptor(options: RetryOptions = {}): Interceptor 
                 }
                 if (!retryableCodes.includes(ConnectError.from(err).code) || retries >= maxRetries) {
                     throw err;
+                }
+
+                // A lost response can hide a committed write. Keep the original error
+                // unless the contract explicitly allows replaying this method.
+                if (idempotentOnly) {
+                    const level = req.method.idempotency;
+                    if (level !== Idempotency.IDEMPOTENT && level !== Idempotency.NO_SIDE_EFFECTS) throw err;
                 }
 
                 const context: IRetryBackoffContext<unknown> = { attempt: retries + 1, signal: req.signal, result: { error: err } };

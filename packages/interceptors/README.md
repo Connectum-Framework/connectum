@@ -73,6 +73,25 @@ export function buildServer(port = 5000, autoShutdown = false): Server {
 - Since 1.3, request and response bodies are omitted from
   logger output by default. See the [logger migration note](https://connectum.dev/en/migration/logger-bodies).
 
+## Retry safety with Connect-ES 2.4
+
+The server can commit a write before the connection drops. Connect-ES 2.4
+can report the lost response to the client as `Unavailable`, a retryable code.
+If you already enable retries, review **every retry layer** before upgrading.
+Use one layer where possible. Retrying on both sides can multiply attempts.
+
+With `@connectum/interceptors` 1.4.0, use
+`createRetryInterceptor({ idempotentOnly: true })` on a client transport or
+`createDefaultInterceptors({ retry: { idempotentOnly: true } })` on a server.
+The interceptor only retries methods marked `option idempotency_level = IDEMPOTENT;`
+or `NO_SIDE_EFFECTS` in the protobuf contract. Regenerate the descriptors used
+by the side performing retries. Only declare `NO_SIDE_EFFECTS` for operations
+that are safe to expose over HTTP GET.
+
+Unmarked methods get one attempt with the guard enabled. The guard defaults
+to `false` for compatibility. It does not deduplicate writes or make a handler
+idempotent. Leave retries disabled for writes that are unsafe to repeat.
+
 ## Error text stays on the server
 
 Since 1.3, `errorHandler` (the first interceptor of the default chain) does not

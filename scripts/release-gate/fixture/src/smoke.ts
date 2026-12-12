@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { GreeterService, HelloReplySchema, HelloRequestSchema } from "../gen/greeter/v1/greeter_pb.ts";
+import { GreeterService, GreetingStore, HelloReplySchema, HelloRequestSchema } from "../gen/greeter/v1/greeter_pb.ts";
 
 let pass = 0;
 const fails: string[] = [];
@@ -139,6 +139,59 @@ check("interceptors.createDefaultInterceptors bare = [errorHandler, validation] 
     const arr = itc.createDefaultInterceptors();
     assert.ok(Array.isArray(arr) && arr.length === 2, `expected exactly 2, got ${(arr as unknown[]).length}`);
 });
+
+for (const placement of ["server", "client"]) {
+    await checkAsync(`contract-based retries on the ${placement} preserve an unmarked write`, async () => {
+        const retry = { idempotentOnly: true, maxRetries: 1, initialDelay: 0 };
+        let attempts = 0;
+        const greetings: string[] = [];
+        function reply(message: string) {
+            if (++attempts === 1) throw new ConnectError("reply lost", Code.Unavailable);
+            return create(HelloReplySchema, { message });
+        }
+        const routes = core.defineService(GreetingStore, {
+            setGreeting(req) {
+                greetings[0] = req.name;
+                return reply(req.name);
+            },
+            readGreeting() {
+                return reply(greetings.join(","));
+            },
+            appendGreeting(req) {
+                greetings.push(req.name);
+                return reply(req.name);
+            },
+        });
+        const server = core.createServer({
+            services: [routes],
+            host: "127.0.0.1",
+            port: 0,
+            allowHTTP1: false,
+            interceptors: itc.createDefaultInterceptors({ retry: placement === "server" ? retry : false, errorHandler: { logErrors: false } }),
+        });
+        await server.start();
+        try {
+            const client = createClient(
+                GreetingStore,
+                createGrpcTransport({
+                    baseUrl: `http://127.0.0.1:${server.address?.port}`,
+                    interceptors: placement === "client" ? [itc.createRetryInterceptor(retry)] : [],
+                }),
+            );
+            assert.deepEqual(await client.setGreeting({ name: "hello" }), create(HelloReplySchema, { message: "hello" }));
+            assert.equal(attempts, 2);
+            attempts = 0;
+            await assert.rejects(client.appendGreeting({ name: "world" }), { code: Code.Unavailable, rawMessage: "reply lost" });
+            assert.equal(attempts, 1);
+            assert.deepEqual(greetings, ["hello", "world"]);
+            attempts = 0;
+            assert.deepEqual(await client.readGreeting({}), create(HelloReplySchema, { message: "hello,world" }));
+            assert.equal(attempts, 2);
+        } finally {
+            await server.stop();
+        }
+    });
+}
 
 // ---------- @connectum/otel: provider getters ----------
 const otel = await import("@connectum/otel");
