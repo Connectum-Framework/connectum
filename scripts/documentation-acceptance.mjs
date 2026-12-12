@@ -72,7 +72,7 @@ function probe(directory, mode) {
 try {
     const tarballs = packWorkspace({ repoRoot: repo, dest: join(work, "tarballs"), build: false });
     const quickstart = join(work, "quickstart");
-    const page = join(docs, "en/guide/quickstart.md");
+    const page = join(docs, "en/guide/quickstart-manual.md");
     const manifest = JSON.parse(block(page, "json", (text) => text.includes('"start": "node src/index.ts"')));
     const base = JSON.parse(readFileSync(join(examples, "getting-started/package.json"), "utf8"));
     manifest.private = true;

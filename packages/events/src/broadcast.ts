@@ -17,7 +17,7 @@
 
 import type { EventBusLike } from "@connectum/core";
 import { createEventBus } from "./EventBus.ts";
-import type { EventAdapter, EventAdapterFactory, EventBus, EventBusObserver, EventRoute, MiddlewareConfig } from "./types.ts";
+import type { EventAdapter, EventAdapterFactory, EventBus, EventBusObserver, EventBusOptions, EventRoute, MiddlewareConfig } from "./types.ts";
 
 /** One independent broadcast reactor: its consumer group + routes. */
 export interface BroadcastReactor {
@@ -48,6 +48,8 @@ export interface BroadcastSubscribersOptions {
     readonly drainAbortGrace?: number;
     /** Shared observer of what each bus's shutdown gave up on. */
     readonly observer?: EventBusObserver;
+    /** Called separately for each subscriber that completes shutdown. */
+    readonly onStopped?: EventBusOptions["onStopped"];
     /** Shared per-bus opt-in publish drain budget at `stop()` (ms). Since 1.3.0. */
     readonly drainPublishTimeout?: number;
     /** Shared abort signal for graceful shutdown. */
@@ -101,6 +103,7 @@ export function createBroadcastSubscribers(options: BroadcastSubscribersOptions)
             ...(options.drainPublishTimeout !== undefined ? { drainPublishTimeout: options.drainPublishTimeout } : {}),
             ...(options.drainAbortGrace !== undefined ? { drainAbortGrace: options.drainAbortGrace } : {}),
             ...(options.observer !== undefined ? { observer: options.observer } : {}),
+            ...(options.onStopped !== undefined ? { onStopped: options.onStopped } : {}),
             ...(options.signal !== undefined ? { signal: options.signal } : {}),
         }),
     );

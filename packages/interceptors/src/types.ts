@@ -196,6 +196,8 @@ export interface RetryOptions {
  * Circuit breaker interceptor options
  */
 export interface CircuitBreakerOptions {
+    /** Isolate by protobuf service or service/method. Omit for one shared breaker. Use separate instances per endpoint. */
+    keyBy?: "service" | "method";
     /**
      * Number of consecutive failures before opening circuit. Integer of at least 1.
      * @default 5

@@ -408,6 +408,16 @@ export type EventBusObserverEvent =
 /** Callback for {@link EventBusObserverEvent}; see `EventBusOptions.observer`. */
 export type EventBusObserver = (event: EventBusObserverEvent) => void | Promise<void>;
 
+/** Snapshot for one successful bus shutdown. */
+export interface EventBusStopSummary {
+    /** Elapsed milliseconds from entering shutdown through adapter disconnect, excluding any wait for startup. */
+    readonly durationMs: number;
+    /** Handlers still running at the end of the grace window. */
+    readonly abandonedHandlers: number;
+    /** Unsettled relays and tracked publishes at their respective cutoffs. Ordinary publishes require a positive drainPublishTimeout. */
+    readonly abandonedPublishes: number;
+}
+
 /**
  * EventBus configuration options for createEventBus()
  */
@@ -481,10 +491,9 @@ export interface EventBusOptions {
      * adapter contract does not say); whether its message is delivered again is up to the
      * broker and to whether the handler had already acknowledged it.
      *
-     * Total shutdown budget of the bus: `drainTimeout` + `drainAbortGrace` (the handler phase;
-     * the publish drain runs concurrently with it), plus whatever the transport phase of
-     * `createServer`'s `shutdown.timeout` took before. Compare the sum with the kill grace period
-     * of your orchestrator.
+     * Only the handler wait is limited by `drainTimeout` + `drainAbortGrace`.
+     * Publishing, closing subscriptions and disconnecting may extend shutdown.
+     * The server's transport timeout does not limit those operations.
      *
      * Default: `undefined` — the wait after the abort has no limit, as before: a handler that
      * never returns holds `stop()` forever. There is no default number because the time handlers
@@ -501,6 +510,12 @@ export interface EventBusOptions {
      * change what happens to the event.
      */
     observer?: EventBusObserver;
+    /**
+     * Called once per successful shutdown after disconnect, including when work was abandoned.
+     * Concurrent stops share one report. A no-op stop or failed disconnect produces none.
+     * Return promptly. Errors are ignored and returned promises are not awaited.
+     */
+    onStopped?: (summary: EventBusStopSummary) => void | Promise<void>;
     /**
      * Opt-in symmetric publish drain during `stop()`: maximum time in
      * milliseconds to wait for in-flight `publish()` promises (started BEFORE

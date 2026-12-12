@@ -18,6 +18,21 @@ the memory adapter is for tests and local development. See
 [peer dependency guidance](https://connectum.dev/en/migration/peer-dependencies)
 and [adapter selection](https://connectum.dev/en/guide/events/adapters).
 
+## Shutdown
+
+`stop()` stops intake and starts native unsubscribe while handlers drain.
+`drainTimeout` signals cancellation. Without `drainAbortGrace` the bus waits
+until those handlers settle. With it, the bus skips the subscription wait
+if handlers remain at expiry. Publishes and native disconnect can extend
+shutdown. Measure the complete shutdown under load before setting a process limit.
+
+Requires @connectum/events 1.4.0
+
+Pass `onStopped` to `createEventBus` or `createBroadcastSubscribers` to receive
+`{ durationMs, abandonedHandlers, abandonedPublishes }` per successful bus shutdown.
+The duration includes disconnect. Ordinary publishes count only with a positive
+`drainPublishTimeout`. Handle a failed disconnect through the rejection of `stop()`.
+
 ## Start here
 
 Prerequisite: start from the public

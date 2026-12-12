@@ -29,6 +29,52 @@ const errorHandler = () => createErrorHandlerInterceptor({ logErrors: false });
 const jwt = (options: Partial<JwtAuthInterceptorOptions> = {}) => createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, algorithms: ["HS256"], ...options });
 const bearer = async (payload: Record<string, unknown>, options?: Parameters<typeof createTestJwt>[1]) => ({ authorization: `Bearer ${await createTestJwt(payload, options)}` });
 
+const checks: string[] = [];
+transportParityTest("parity: strict verification runs before token acceptance and identity mapping", {
+    services: [echoRoutes(Echo)],
+    interceptors: [
+        errorHandler(),
+        jwt({
+            requireIssuerAndAudience: true,
+            issuer: ["issuer"],
+            audience: ["api"],
+            acceptToken: () => {
+                checks.push("accept");
+                return true;
+            },
+            claimsMapping: {
+                subject: (claims) => {
+                    checks.push("map");
+                    return String(claims.sub);
+                },
+            },
+        }),
+    ],
+    scenario: async ({ transport }) => {
+        const valid = { issuer: "issuer", audience: "api" };
+        const invalid = await Promise.all(
+            [{ issuer: "issuer" }, { audience: "api" }, { ...valid, issuer: "other" }, { ...valid, audience: "other" }, { ...valid, expiresIn: "-1h" }].map((options) =>
+                bearer({ sub: "alice" }, options),
+            ),
+        );
+        const wrongKey = await new SignJWT({ sub: "alice", iss: "issuer", aud: "api" })
+            .setProtectedHeader({ alg: "HS256" })
+            .setExpirationTime("1h")
+            .sign(new TextEncoder().encode("a-different-key-with-at-least-32-bytes"));
+        invalid.push({ authorization: `Bearer ${wrongKey}` });
+        for (const headers of invalid) {
+            const denied = await callEcho(Echo, transport, { headers });
+            assert.deepStrictEqual(denied, { error: { code: Code.Unauthenticated, message: "Authentication failed" } });
+        }
+        return { ...(await callEcho(Echo, transport, { headers: await bearer({ sub: "alice" }, valid) })) };
+    },
+    compare: (http, local) => {
+        assert.deepStrictEqual(http.response, { text: 'handler ran as "alice"' });
+        assert.deepStrictEqual(checks, ["accept", "map", "accept", "map"]);
+        defaultCompare(http, local);
+    },
+});
+
 /** Start a real server behind the JWT interceptor and call it with a token from the wrong issuer and audience. */
 async function callWithWrongIssuerAndAudience(options: Partial<JwtAuthInterceptorOptions>) {
     const interceptors = [errorHandler(), jwt(options)];

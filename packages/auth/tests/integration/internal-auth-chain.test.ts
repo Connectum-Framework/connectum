@@ -41,6 +41,26 @@ describe("Internal Auth Chain (INTERNAL AUTH -> PROTO AUTHZ) — Integration", (
         return { internalAuth, protoAuthz };
     }
 
+    for (const declared of [true, false]) {
+        it(`honors custom source declarations through proto authorization (declared=${declared})`, async () => {
+            const name = "x-internal-token";
+            const internal = createInternalAuthInterceptor({
+                internalMethods: getInternalMethods([service]),
+                trustSource: ({ header }) => (header.get(name) === "valid" ? { subject: "worker", roles: ["worker"], scopes: [], claims: {}, type: "internal" } : null),
+                ...(declared ? { trustHeaders: [name] } : {}),
+            });
+            const authorize = createProtoAuthzInterceptor({ defaultPolicy: "deny" });
+            const next = mock.fn(async (req: { header: Headers }) => {
+                assert.equal(req.header.get(name), declared ? null : "valid");
+                assert.equal(getAuthContext()?.subject, "worker");
+                return { message: {} };
+            });
+            const handler = buildChainedHandler(internal, authorize, next as never);
+            await handler(createProtoMockRequest(service, internalGatedMethod, new Headers({ [name]: "valid" })));
+            assert.equal(next.mock.calls.length, 1);
+        });
+    }
+
     it("positive: allow-listed principal flows identity through the chain to the handler", async () => {
         const { internalAuth, protoAuthz } = chain([{ principal: PRINCIPAL, roles: ["worker"], scopes: ["trip:write"] }]);
 
@@ -131,7 +151,10 @@ describe("JWT + internal auth + proto authz chain with lists derived from the pr
             trustSource: meshIdentityTrust({ allowlist: [{ principal: PRINCIPAL, roles: ["worker"] }] }),
         });
         const protoAuthz = createProtoAuthzInterceptor({ defaultPolicy: "deny" });
-        const next = mock.fn(async () => ({ message: {} }));
+        const next = mock.fn(async (req: { header: Headers }) => {
+            assert.equal(req.header.has(PRINCIPAL_HEADER), false);
+            return { message: {} };
+        });
         const handler = buildChainedHandler(jwtAuth, internalAuth, protoAuthz(next as never));
         const outcome = await handler(createProtoMockRequest(service, method, new Headers(headers))).then(
             () => "reached" as const,
@@ -142,6 +165,13 @@ describe("JWT + internal auth + proto authz chain with lists derived from the pr
 
     it("opens a public method without any credential", async () => {
         assert.deepStrictEqual(await call(publicMethod, {}), { outcome: "reached", reached: 1 });
+    });
+
+    it("removes the mesh marker before public and JWT-authorized handlers", async () => {
+        const token = await createTestJwt({ sub: "admin-1", roles: ["admin"] });
+        const marker = { [PRINCIPAL_HEADER]: "untrusted" };
+        assert.deepStrictEqual(await call(publicMethod, marker), { outcome: "reached", reached: 1 });
+        assert.deepStrictEqual(await call(gatedMethod, { ...marker, authorization: `Bearer ${token}` }), { outcome: "reached", reached: 1 });
     });
 
     it("opens an internal method to an allow-listed mesh principal without a user token", async () => {

@@ -15,6 +15,19 @@ import type { JwtAuthInterceptorOptions } from "../../src/types.ts";
 const create = (extra: Partial<JwtAuthInterceptorOptions>) => createJwtAuthInterceptor({ secret: TEST_JWT_SECRET, ...extra });
 
 describe("createJwtAuthInterceptor: expected claims", () => {
+    it("accepts strict mode only with both non-empty expectations", () => {
+        const options = { requireIssuerAndAudience: true, issuer: "auth", audience: ["api"] };
+        create(options);
+        for (const name of ["issuer", "audience"] as const) {
+            for (const value of [undefined, [], "", ["ok", ""], new Array(1)]) {
+                assert.throws(() => create({ ...options, [name]: value }), { name: "TypeError", message: new RegExp(name) });
+            }
+        }
+        for (const value of [null, 0, "true"]) {
+            assert.throws(() => create({ requireIssuerAndAudience: value as never }), { name: "TypeError", message: /requireIssuerAndAudience/ });
+        }
+        create({ requireIssuerAndAudience: false });
+    });
     for (const option of ["issuer", "audience"] as const) {
         describe(option, () => {
             for (const value of ["", ["a", ""], [""], [1], [null], 5, null, false, {}]) {
