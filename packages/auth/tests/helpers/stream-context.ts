@@ -599,6 +599,9 @@ export function createJwksAuthSetup(issuer: JwksIssuer): AuthSetup {
  */
 export type Pace = "yield-only" | "slow-await";
 
+// A cold HTTP call must deliver its first response before the test can exercise a mid-stream deadline.
+export const STREAM_DEADLINE_MS = 2_000;
+
 const SLOW_AWAIT_MS = 120;
 
 /** Coordinate a pending pull without changing the transport's clock or other calls' deadlines. */

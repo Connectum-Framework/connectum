@@ -12,6 +12,7 @@ import assert from "node:assert";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { Code } from "@connectrpc/connect";
 import { assertConnectError, createMockNext, createMockRequest } from "@connectum/testing";
+import { getAuthContext } from "../../src/context.ts";
 import { createJwtAuthInterceptor } from "../../src/jwt-auth-interceptor.ts";
 import { createTestJwtRS256, generateRsaTestKeypair, type RsaTestKeypair } from "../../src/testing/test-jwt-rs256.ts";
 import type { JwtAuthInterceptorOptions } from "../../src/types.ts";
@@ -27,17 +28,24 @@ const opened: SwappableJwks[] = [];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const token = (key: RsaTestKeypair) => createTestJwtRS256(key.privateKey, { sub: "user" }, { kid: key.kid });
 
-/** Call an interceptor with `bearer` and report the subject the handler saw, or the error code and text. */
+/** A rejected key must never reach the handler, even if the interceptor throws afterwards. */
 async function probe(interceptor: ReturnType<typeof createJwtAuthInterceptor>, bearer: string): Promise<string> {
     const req = createMockRequest(REQ);
     req.header.set("authorization", `Bearer ${bearer}`);
+    const subjects: (string | undefined)[] = [];
+    const next = createMockNext();
     try {
-        await interceptor(createMockNext())(req);
-        return "accepted";
+        await interceptor((request) => {
+            subjects.push(getAuthContext()?.subject);
+            return next(request);
+        })(req);
     } catch (err) {
+        assert.deepStrictEqual(subjects, []);
         assertConnectError(err, Code.Unauthenticated);
         return `Unauthenticated: ${err.rawMessage}`;
     }
+    assert.deepStrictEqual(subjects, ["user"]);
+    return "accepted";
 }
 
 const jwt = (extra: Partial<JwtAuthInterceptorOptions> = {}) => createJwtAuthInterceptor({ jwksUri: jwks.url, algorithms: ["RS256"], ...extra });

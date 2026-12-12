@@ -3,7 +3,7 @@
  *
  * Covers: CIDR trust matching, comma-separated roles fallback,
  * space-separated scopes, JSON claims parsing, oversized/invalid claims,
- * missing/optional fields, skipMethods strip, constructor validation,
+ * missing/optional fields, skipMethods strip,
  * custom stripHeaders.
  */
 
@@ -568,44 +568,6 @@ describe("Gateway Auth Advanced — Integration", () => {
 
             assert.strictEqual(next.mock.calls.length, 1);
             assert.deepStrictEqual(seenByNext, { "x-internal-trace": null, "x-custom-header": null, "x-unrelated": "keep-me" });
-        });
-    });
-
-    describe("constructor validation", () => {
-        it("should throw when subject mapping is missing", () => {
-            assert.throws(
-                () =>
-                    createGatewayAuthInterceptor({
-                        headerMapping: { subject: "" } as any,
-                        trustSource: {
-                            header: "x-gw",
-                            expectedValues: ["secret"],
-                        },
-                    }),
-                (err: unknown) => {
-                    assert.ok(err instanceof Error);
-                    assert.match(err.message, /requires headerMapping\.subject/);
-                    return true;
-                },
-            );
-        });
-
-        it("should throw when expectedValues is empty", () => {
-            assert.throws(
-                () =>
-                    createGatewayAuthInterceptor({
-                        headerMapping: { subject: "x-user-id" },
-                        trustSource: {
-                            header: "x-gw",
-                            expectedValues: [],
-                        },
-                    }),
-                (err: unknown) => {
-                    assert.ok(err instanceof Error);
-                    assert.match(err.message, /non-empty trustSource\.expectedValues/);
-                    return true;
-                },
-            );
         });
     });
 

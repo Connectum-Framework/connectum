@@ -30,12 +30,6 @@ import { AmqpConnectionError, AmqpPublishNackError, AmqpPublishTimeoutError, Amq
 import type { AmqpLifecycleCallbacks, AmqpLifecycleEvent } from "../../src/types.ts";
 
 describe("isConnectionLostError", () => {
-    it("classifies amqplib channel/connection-close errors as connection loss", () => {
-        // amqplib rejects outstanding confirms with Error("channel closed") on drop
-        assert.equal(isConnectionLostError(new Error("channel closed")), true);
-        assert.equal(isConnectionLostError(new Error("Connection closed: 320")), true);
-    });
-
     // amqplib 2.2.0 has no "closed unexpectedly" wording anywhere in lib/; a socket that drops
     // surfaces as "Unexpected close" (inside "Connection closed (...)" when it reaches the
     // connection's close). A text that merely resembles a drop is therefore not a connection loss:
@@ -55,6 +49,7 @@ describe("isConnectionLostError", () => {
     // close and lib/connection.js:344 "Connection closed (<error>)" for a client-side close.
     it("classifies the exact texts amqplib raises on a channel or connection close as connection loss", () => {
         assert.equal(isConnectionLostError(new Error("channel closed")), true);
+        assert.equal(isConnectionLostError(new Error("Connection closed: 320")), true);
         assert.equal(isConnectionLostError(new Error("Connection closed: 320 (CONNECTION-FORCED) with message \"CONNECTION_FORCED - broker forced connection closure with reason 'shutdown'\"")), true);
         assert.equal(isConnectionLostError(new Error("Connection closed (Error: Unexpected close)")), true);
         assert.equal(isConnectionLostError(new Error("Connection closed (by client)")), true);
