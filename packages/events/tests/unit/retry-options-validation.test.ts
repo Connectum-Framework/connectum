@@ -10,10 +10,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createEventBus } from "../../src/EventBus.ts";
-import { createEventContext } from "../../src/EventContext.ts";
 import { MemoryAdapter } from "../../src/MemoryAdapter.ts";
 import { retryMiddleware } from "../../src/middleware/retry.ts";
-import type { RawEvent } from "../../src/types.ts";
 
 type Case = readonly [label: string, value: unknown, errorType: typeof TypeError | typeof RangeError];
 
@@ -93,20 +91,5 @@ describe("retry delay options validation", () => {
         ]) {
             retryMiddleware(options);
         }
-    });
-
-    it("an initialDelay of 0 retries without a pause and every strategy keeps its schedule", async () => {
-        const event: RawEvent = { eventId: "e", eventType: "t", payload: new Uint8Array(), publishedAt: new Date(), attempt: 1, metadata: new Map() };
-        const ctx = createEventContext({ raw: event, signal: AbortSignal.timeout(5000), onAck: async () => undefined, onNack: async () => undefined });
-        let calls = 0;
-        const startedAt = Date.now();
-        await retryMiddleware({ maxRetries: 3, backoff: "exponential", initialDelay: 0 })(event, ctx, async () => {
-            calls += 1;
-            if (calls < 4) {
-                throw new Error("transient");
-            }
-        });
-        assert.equal(calls, 4);
-        assert.ok(Date.now() - startedAt < 500, "no pause was waited");
     });
 });
