@@ -333,7 +333,14 @@ class ServerImpl extends EventEmitter implements Server {
         }
 
         this._state = ServerState.STOPPING;
+        // Both notifications below can call stop() synchronously.
+        const stopped = Promise.withResolvers<void>();
+        this._stopPromise = stopped.promise;
+        stopped.resolve(this._runStop());
+        return stopped.promise;
+    }
 
+    private async _runStop(): Promise<void> {
         // Phase 0: Notify listeners (e.g. healthcheck → NOT_SERVING). Every
         // listener runs even if an earlier one throws.
         this._emitIsolated("stopping");
@@ -343,35 +350,31 @@ class ServerImpl extends EventEmitter implements Server {
         // like a complete response.
         this._abortController.abort(createShutdownReason());
 
-        this._stopPromise = (async () => {
-            let failure: { readonly error: unknown } | undefined;
-            try {
-                this._armRepeatedSignal();
+        let failure: { readonly error: unknown } | undefined;
+        try {
+            this._armRepeatedSignal();
 
-                // Phases 2-4 with timeout
-                await performGracefulShutdown(this._transport, this._shutdownManager, {
-                    timeout: this._options.shutdown?.timeout ?? 30_000,
-                    forceCloseOnTimeout: this._options.shutdown?.forceCloseOnTimeout ?? true,
-                    logger: this._logger,
-                });
-            } catch (error) {
-                failure = { error };
-            }
-            this._removeAutoShutdown();
+            // Phases 2-4 with timeout
+            await performGracefulShutdown(this._transport, this._shutdownManager, {
+                timeout: this._options.shutdown?.timeout ?? 30_000,
+                forceCloseOnTimeout: this._options.shutdown?.forceCloseOnTimeout ?? true,
+                logger: this._logger,
+            });
+        } catch (error) {
+            failure = { error };
+        }
+        this._removeAutoShutdown();
 
-            this._state = ServerState.STOPPED;
-            this._stopPromise = null;
-            // A failed shutdown still ends with "stop" (stopping → error → stop).
-            if (failure) {
-                this._reportError(failure.error, false);
-            }
-            this._emitIsolated("stop");
-            if (failure) {
-                throw failure.error;
-            }
-        })();
-
-        return this._stopPromise;
+        this._state = ServerState.STOPPED;
+        this._stopPromise = null;
+        // A failed shutdown still ends with "stop" (stopping → error → stop).
+        if (failure) {
+            this._reportError(failure.error, false);
+        }
+        this._emitIsolated("stop");
+        if (failure) {
+            throw failure.error;
+        }
     }
 
     // =========================================================================

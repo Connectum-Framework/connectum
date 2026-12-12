@@ -45,10 +45,9 @@ describe("handlerTimeout validation", () => {
         });
     }
 
-    for (const value of [1, 30_000, 2 ** 32 - 1]) {
-        it(`accepts ${value}, and AbortSignal.timeout() takes it too`, () => {
+    for (const value of [1, 30_000, 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 1]) {
+        it(`accepts a handler timeout of ${value} ms`, () => {
             createEventBus({ adapter: MemoryAdapter(), handlerTimeout: value });
-            assert.doesNotThrow(() => AbortSignal.timeout(value));
         });
     }
 
