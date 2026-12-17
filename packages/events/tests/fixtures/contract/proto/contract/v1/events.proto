@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+// Fixture for comparing the topic resolution on descriptors of generated code
+// with the same contract loaded from a FileDescriptorSet. One method per case:
+// a topic from the option, no option at all, an option without a topic, and an
+// option whose topic is explicitly empty.
+package contract.events.v1;
+
+import "connectum/events/v1/options.proto";
+
+message OrderPlaced {}
+
+message OrderCancelled {}
+
+message PaymentProcessed {}
+
+message RefundIssued {}
+
+message Ack {}
+
+service OrderEvents {
+  // Topic from the option.
+  rpc OnOrderPlaced(OrderPlaced) returns (Ack) {
+    option (connectum.events.v1.event) = {topic: "orders.placed"};
+  }
+
+  // No option: the input message name is the topic.
+  rpc OnOrderCancelled(OrderCancelled) returns (Ack);
+
+  // Option present without a topic: still the input message name.
+  rpc OnPaymentProcessed(PaymentProcessed) returns (Ack) {
+    option (connectum.events.v1.event) = {};
+  }
+
+  // Option present with an explicitly empty topic: still the input message name.
+  rpc OnRefundIssued(RefundIssued) returns (Ack) {
+    option (connectum.events.v1.event) = {topic: ""};
+  }
+}

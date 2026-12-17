@@ -13,8 +13,8 @@ export type { AuthRequirements, MethodAuth, ResourceRequirement, ServiceAuth } f
 export { AuthRequirementsSchema, MethodAuthSchema, method_auth, ResourceRequirementSchema, ServiceAuthSchema, service_auth } from "#gen/connectum/auth/v1/options_pb.js";
 // Re-export proto-based authorization interceptor
 export { createProtoAuthzInterceptor } from "./proto-authz-interceptor.ts";
-export type { ResolvedMethodAuth } from "./reader.ts";
+export type { AuthOrigin, ExplainedMethodAuth, ResolvedMethodAuth } from "./reader.ts";
 // Re-export reader utilities
-export { getInternalMethods, getPublicMethods, resolveMethodAuth } from "./reader.ts";
+export { explainMethodAuth, getInternalMethods, getPublicMethods, resolveMethodAuth } from "./reader.ts";
 export type { ResolvedResourceRule } from "./resource-rules.ts";
 export { ResourceRuleError } from "./resource-rules.ts";

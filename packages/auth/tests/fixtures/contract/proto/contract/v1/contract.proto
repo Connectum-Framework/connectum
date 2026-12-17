@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+// Fixture for comparing the authorization reader on descriptors of generated
+// code with the same contract loaded from a FileDescriptorSet. The cases
+// cover inheritance, overrides, resource checks and empty options.
+package contract.v1;
+
+import "connectum/auth/v1/options.proto";
+
+message Request {
+  string id = 1;
+}
+
+message Response {
+  string id = 1;
+}
+
+// Declares service-level defaults that the methods inherit or override.
+service DefaultsService {
+  option (connectum.auth.v1.service_auth) = {
+    default_policy: "deny"
+    default_requires: {
+      roles: ["service-role"]
+      scopes: ["service:read"]
+    }
+  };
+
+  // Declares nothing itself.
+  rpc Inherited(Request) returns (Response);
+
+  // Overrides every field with a different value.
+  rpc Overridden(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {
+      policy: "allow"
+      requires: {
+        roles: ["method-role"]
+        scopes: ["method:write"]
+      }
+    };
+  }
+
+  // The method's resource rule and scopes apply under an inherited deny.
+  rpc Mixed(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {
+      requires: {
+        scopes: ["mixed:read"]
+      }
+      resources: {
+        action: "read"
+        type: "document"
+        id_field: "id"
+      }
+    };
+  }
+
+  // Takes `internal` from itself and leaves the rest to the service.
+  rpc Internal(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {internal: true};
+  }
+
+  // An empty `requires` is set: it replaces the service default as a whole and
+  // admits any authenticated caller.
+  rpc EmptyRequires(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {
+      requires: {}
+    };
+  }
+
+  // An empty policy names no policy, so the service default applies.
+  rpc EmptyPolicy(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {policy: ""};
+  }
+}
+
+// Open as a whole, with one method that closes itself again.
+service OpenService {
+  option (connectum.auth.v1.service_auth) = {public: true};
+
+  rpc Inherited(Request) returns (Response);
+
+  rpc Closed(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {public: false};
+  }
+}
+
+// Declares nothing at the service level; every case starts at the method.
+service PlainService {
+  rpc Public(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {public: true};
+  }
+
+  rpc Internal(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {internal: true};
+  }
+
+  rpc Roles(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {
+      requires: {
+        roles: [
+          "admin",
+          "ops"
+        ]
+      }
+    };
+  }
+
+  rpc Scopes(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {
+      requires: {
+        scopes: [
+          "read",
+          "write"
+        ]
+      }
+    };
+  }
+
+  rpc Denied(Request) returns (Response) {
+    option (connectum.auth.v1.method_auth) = {policy: "deny"};
+  }
+
+  rpc Nothing(Request) returns (Response);
+}

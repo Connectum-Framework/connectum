@@ -92,6 +92,9 @@
     "@clack/prompts": "^1.9.0",
     "@connectrpc/connect": "catalog:",
     "@connectrpc/connect-node": "catalog:",
+    "@connectum/auth": "workspace:^",
+    "@connectum/core": "workspace:^",
+    "@connectum/events": "workspace:^",
     "citty": "^0.2.2",
     "giget": "^3.3.1"
   },
@@ -99,7 +102,6 @@
     "@biomejs/biome": "catalog:",
     "@bufbuild/buf": "catalog:",
     "@bufbuild/protoc-gen-es": "catalog:",
-    "@connectum/core": "workspace:^",
     "@connectum/healthcheck": "workspace:^",
     "@connectum/reflection": "workspace:^",
     "tsup": "catalog:",
