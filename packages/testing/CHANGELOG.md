@@ -1,5 +1,13 @@
 # @connectum/testing
 
+## 1.4.0
+
+### Patch Changes
+
+- Updated dependencies [[`fa0d9cb`](https://github.com/Connectum-Framework/connectum/commit/fa0d9cb60d506ed3ea04e97cd90093bb8aa87d7a), [`3dd6f2f`](https://github.com/Connectum-Framework/connectum/commit/3dd6f2f078582f0735b0f3655146a05c01417e5f)]:
+  - @connectum/core@1.4.0
+  - @connectum/test-fixtures@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes
