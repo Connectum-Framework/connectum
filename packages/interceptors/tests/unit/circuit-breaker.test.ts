@@ -685,7 +685,7 @@ describe("circuit breaker interceptor", () => {
         it("should increment failure counter once per logical call despite retries", async () => {
             // Same relative order as createDefaultInterceptors: breaker before retry
             const breaker = createCircuitBreakerInterceptor({ threshold: 2, halfOpenAfter: 60_000 });
-            const retry = createRetryInterceptor({ maxRetries: 3, initialDelay: 1, maxDelay: 5 });
+            const retry = createRetryInterceptor({ idempotentOnly: false, maxRetries: 3, initialDelay: 1, maxDelay: 5 });
 
             const next = mock.fn(async () => {
                 throw new ConnectError("down", Code.Unavailable);

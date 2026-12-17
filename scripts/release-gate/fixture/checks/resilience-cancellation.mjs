@@ -72,7 +72,7 @@ test("packed retry interrupts a long backoff through main and subpath imports", 
         for (const retry of [createRetryInterceptor, retrySubpath]) {
             const parent = new AbortController();
             let attempts = 0;
-            const call = retry({ initialDelay: 10_000, maxDelay: 10_000 })(async () => {
+            const call = retry({ idempotentOnly: false, initialDelay: 10_000, maxDelay: 10_000 })(async () => {
                 attempts++;
                 throw new ConnectError("unavailable", Code.Unavailable);
             })(request(parent.signal));

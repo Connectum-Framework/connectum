@@ -14,7 +14,7 @@
 // Exit code is non-zero if any check fails.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPackedManifest } from "../lib/pack-workspace.mjs";
@@ -64,6 +64,16 @@ function die(msg) {
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(WORK, { recursive: true });
 cpSync(FIXTURE, WORK, { recursive: true });
+if (process.argv.includes("--workspace-connect")) {
+    const manifest = join(WORK, "package.json");
+    const consumer = JSON.parse(readFileSync(manifest, "utf8"));
+    for (const name of ["@connectrpc/connect", "@connectrpc/connect-node"]) {
+        const installed = join(REPO, "packages/core/node_modules", name, "package.json");
+        consumer.dependencies[name] = JSON.parse(readFileSync(installed, "utf8")).version;
+        console.log(`Testing ${name}@${consumer.dependencies[name]}`);
+    }
+    writeFileSync(manifest, JSON.stringify(consumer, null, 2));
+}
 
 // --- 2. overrides: every @connectum/* → packed artifact ---
 let target;

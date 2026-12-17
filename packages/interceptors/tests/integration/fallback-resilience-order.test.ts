@@ -24,7 +24,7 @@ import type { DefaultInterceptorOptions } from "../../src/defaults.ts";
 import { createDefaultInterceptors } from "../../src/defaults.ts";
 
 const FALLBACK_MESSAGE = "FALLBACK-VALUE";
-const retry = { maxRetries: 3, initialDelay: 1, maxDelay: 2 };
+const retry = { idempotentOnly: false, maxRetries: 3, initialDelay: 1, maxDelay: 2 };
 
 interface Probe {
     /** Calls that reached the application handler. */

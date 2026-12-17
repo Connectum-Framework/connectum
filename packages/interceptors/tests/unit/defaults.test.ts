@@ -11,6 +11,7 @@
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 import { create, isMessage } from '@bufbuild/protobuf';
+import { MethodOptions_IdempotencyLevel as Level } from '@bufbuild/protobuf/wkt';
 import type { Interceptor } from '@connectrpc/connect';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { assertConnectError, createMockNext, createMockNextError, createMockNextSlow, createMockRequest } from '@connectum/test-fixtures';
@@ -276,12 +277,14 @@ describe('createDefaultInterceptors', () => {
         }
 
         function request(message: unknown = {}, stream = false) {
-            return createMockRequest({ service: 'test.Service', method: 'Method', message, stream });
+            const req = createMockRequest({ service: 'test.Service', method: 'Method', message, stream });
+            req.method.idempotency = Level.IDEMPOTENT;
+            return req;
         }
 
         function validatedRequest(message: string, count = 0) {
             const req = request(create(EchoRequestSchema, { message, count }));
-            req.method = { name: 'Echo', input: EchoRequestSchema, output: EchoResponseSchema };
+            req.method = { name: 'Echo', input: EchoRequestSchema, output: EchoResponseSchema, idempotency: Level.IDEMPOTENT };
             return req;
         }
 

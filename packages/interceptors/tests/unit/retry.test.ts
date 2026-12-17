@@ -6,9 +6,16 @@
 
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
+import { MethodOptions_IdempotencyLevel as Level } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { assertConnectError, createMockNext, createMockNextError, createMockRequest } from '@connectum/test-fixtures';
+import { assertConnectError, createMockNext, createMockNextError, createMockRequest as mockRequest } from '@connectum/test-fixtures';
 import { createRetryInterceptor } from '../../src/retry.ts';
+
+function createMockRequest(options: Parameters<typeof mockRequest>[0]) {
+    const request = mockRequest(options);
+    request.method.idempotency = Level.IDEMPOTENT;
+    return request;
+}
 
 describe('retry interceptor', () => {
     // maxRetries is documented as a "non-negative finite number" of retries after the initial attempt.

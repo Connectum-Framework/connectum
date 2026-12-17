@@ -154,7 +154,7 @@ transportParityTest("caller cancellation interrupts retry backoff and preserves 
             rateLimitedEcho: () => create(EchoResponseSchema, { message: "unused", timestamp: 0n }),
         }),
     ],
-    clientInterceptors: [observeRetryCleanup, createRetryInterceptor({ initialDelay: 2_000, maxDelay: 2_000 }), observeRetryAttempt],
+    clientInterceptors: [observeRetryCleanup, createRetryInterceptor({ idempotentOnly: false, initialDelay: 2_000, maxDelay: 2_000 }), observeRetryAttempt],
     scenario: async ({ transport }) => {
         retry = retryState();
         // Bun's node:test implementation has no mock.method. The scenarios run
