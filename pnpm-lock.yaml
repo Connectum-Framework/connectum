@@ -37,8 +37,8 @@ catalogs:
       specifier: ^0.2.0
       version: 0.2.0
     '@exodus/test':
-      specifier: ^1.0.0-rc.117
-      version: 1.0.0-rc.117
+      specifier: ^1.0.0-rc.118
+      version: 1.0.0-rc.118
     '@opentelemetry/api':
       specifier: '>=1.9.0 <1.10.0'
       version: 1.9.1
@@ -181,7 +181,7 @@ importers:
         version: 20.5.3
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       '@types/node':
         specifier: 'catalog:'
         version: 26.2.0
@@ -277,8 +277,8 @@ importers:
         specifier: ^0.2.2
         version: 0.2.2
       giget:
-        specifier: ^3.3.1
-        version: 3.3.1
+        specifier: ^3.3.2
+        version: 3.3.2
     devDependencies:
       '@biomejs/biome':
         specifier: 'catalog:'
@@ -383,7 +383,7 @@ importers:
         version: link:../events
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       '@testcontainers/toxiproxy':
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)
@@ -439,7 +439,7 @@ importers:
         version: link:../events
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       c8:
         specifier: 'catalog:'
         version: 10.1.3
@@ -453,8 +453,8 @@ importers:
   packages/events-redis:
     dependencies:
       ioredis:
-        specifier: ^6.1.1
-        version: 6.1.1
+        specifier: ^6.2.0
+        version: 6.2.0
     devDependencies:
       '@biomejs/biome':
         specifier: 'catalog:'
@@ -464,7 +464,7 @@ importers:
         version: link:../events
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       c8:
         specifier: 'catalog:'
         version: 10.1.3
@@ -659,7 +659,7 @@ importers:
         version: link:../core
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       tsup:
         specifier: 'catalog:'
         version: 8.5.1(jiti@2.6.1)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.1)
@@ -716,7 +716,7 @@ importers:
         version: 2.3.2(@bufbuild/protobuf@2.17.0)
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       c8:
         specifier: 'catalog:'
         version: 10.1.3
@@ -777,7 +777,7 @@ importers:
         version: link:../reflection
       '@exodus/test':
         specifier: 'catalog:'
-        version: 1.0.0-rc.117
+        version: 1.0.0-rc.118
       c8:
         specifier: 'catalog:'
         version: 10.1.3
@@ -1381,16 +1381,16 @@ packages:
   '@exodus/replay@1.0.0-rc.11':
     resolution: {integrity: sha512-CopNc7jchwXuEs0uMkrS4CqyBDqt3PUHSxMh24sAgoH3f8ghhLXxP7v523f3XBQl27tPrMEjxdFcOjt/aOvy4w==}
 
-  '@exodus/test-bundler@1.0.0-rc.18':
-    resolution: {integrity: sha512-7O3NmX5GPc+7M3eIbvFq1OlMv2IrhuMavpllItyNZw+xWuWa45VjekzduS0v6b94wZgQcWLBjVc2+At1nvv+Xg==}
+  '@exodus/test-bundler@1.0.0-rc.19':
+    resolution: {integrity: sha512-oYFMUNsUiCWPj7//YAEDWvXFfLJlZMuc0tKrDOsxBwgzjn57814qx0EBN0iS3gPX6EsQmPLFLwSuTk67X8tAig==}
     peerDependencies:
       crypto-browserify: ^3.12.1
     peerDependenciesMeta:
       crypto-browserify:
         optional: true
 
-  '@exodus/test@1.0.0-rc.117':
-    resolution: {integrity: sha512-2FAA88q0dNdhiwFP3tWxb8GfE0Zy6Ko8wjj5uScn9ggw7NZwLb03k5fEhvVNS3O7DBH0lfVekoGRcYHYEp80oA==}
+  '@exodus/test@1.0.0-rc.118':
+    resolution: {integrity: sha512-t1F5STfhctJb4vhWWy+TyJTfhC6vFmm3rAK+KPRH5LS3M5O1SsasnEvIdJEnadVymsr10/2QYDgoEMxhJRIvMw==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
     hasBin: true
     peerDependencies:
@@ -1910,9 +1910,6 @@ packages:
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
-
-  '@types/node@26.6.5':
-    resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
 
   '@types/ssh2@1.15.6':
     resolution: {integrity: sha512-oGdxhBqcRTwSTKFm+9EiKzkNVYRLEFkcW44lhguvBalGJbWfGnDt/ezwSUZc+SF9m9bMc3VyklNAtp7zICjS5w==}
@@ -2460,8 +2457,8 @@ packages:
   get-tsconfig@4.14.0:
     resolution: {integrity: sha512-yTb+8DXzDREzgvYmh6s9vHsSVCHeC0G3PI5bEXNBHtmshPnO+S5O7qgLEOn0I5QvMy6kpZN8K1NKGyilLb93wA==}
 
-  giget@3.3.1:
-    resolution: {integrity: sha512-r+mvuDjrjMpsdw46Kmeydb8bdHm7wOKw8wNBtTndkjbPjgAp5oUJUxRE76wZFknxIPokfWvep2qSXK37aXE6zg==}
+  giget@3.3.2:
+    resolution: {integrity: sha512-QvDrtEcSjwEUx0vzeY8TINwz3PVwAKs0xHYtHGSZfQ3V3ZMtUFFzW+ecUB4zB6a2ffHbXclNDafr/p/Z/kMUag==}
     hasBin: true
 
   git-raw-commits@5.0.1:
@@ -2485,9 +2482,6 @@ packages:
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
-
-  graceful-fs@4.2.11:
-    resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
@@ -2546,8 +2540,8 @@ packages:
     resolution: {integrity: sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  ioredis@6.1.1:
-    resolution: {integrity: sha512-aLLXoW/hhTysX3B2DFhVRZSaJ2J58xWDh7Z96Eyvph8sYQI7TBTzQ2emR7dqdHO+2+JpfVJut5zaXHYFJQRhVQ==}
+  ioredis@6.2.0:
+    resolution: {integrity: sha512-83CkI1bvtxX/Cw02kXUpLe4vrc5UX1N4q3iQawwXTiM2/+G0zSzkvUrTxn8fW4dCuWe5yDOd/HoYfmGLtk4Nfg==}
     engines: {node: '>=20.0.0'}
 
   is-arguments@1.2.0:
@@ -2896,9 +2890,9 @@ packages:
   pkg-types@1.3.1:
     resolution: {integrity: sha512-/Jm5M4RvtBFVkKWRu2BLUTNP8/M2a+UwuAX+ae4770q1qVGtfjG+WTCupoZixokjmHiry8uI+dlY8KXYV5HVVQ==}
 
-  playwright-core@1.59.1:
-    resolution: {integrity: sha512-HBV/RJg81z5BiiZ9yPzIiClYV/QMsDCKUyogwH9p3MCP6IYjUFu/MActgYAvK0oWyV9NlwM3GLBjADyWgydVyg==}
-    engines: {node: '>=18'}
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
     hasBin: true
 
   possible-typed-array-names@1.1.0:
@@ -3991,7 +3985,7 @@ snapshots:
   '@exodus/replay@1.0.0-rc.11':
     optional: true
 
-  '@exodus/test-bundler@1.0.0-rc.18':
+  '@exodus/test-bundler@1.0.0-rc.19':
     dependencies:
       '@exodus/bytes': 1.15.0
       '@ungap/url-search-params': 0.2.2
@@ -4018,15 +4012,15 @@ snapshots:
       - supports-color
     optional: true
 
-  '@exodus/test@1.0.0-rc.117':
+  '@exodus/test@1.0.0-rc.118':
     optionalDependencies:
       '@chalker/queue': 1.0.1
       '@exodus/replay': 1.0.0-rc.11
-      '@exodus/test-bundler': 1.0.0-rc.18
+      '@exodus/test-bundler': 1.0.0-rc.19
       c8: 10.1.3
       expect: 30.3.0
       fast-glob: 3.3.3
-      playwright-core: 1.59.1
+      playwright-core: 1.66.1
       pretty-format: 30.3.0
       tsx: 4.21.0
     transitivePeerDependencies:
@@ -4539,11 +4533,6 @@ snapshots:
   '@types/node@26.6.11':
     dependencies:
       undici-types: 8.9.0
-
-  '@types/node@26.6.5':
-    dependencies:
-      undici-types: 8.9.0
-    optional: true
 
   '@types/ssh2@1.15.6':
     dependencies:
@@ -5151,7 +5140,7 @@ snapshots:
       resolve-pkg-maps: 1.0.0
     optional: true
 
-  giget@3.3.1: {}
+  giget@3.3.2: {}
 
   git-raw-commits@5.0.1(conventional-commits-parser@6.4.0):
     dependencies:
@@ -5177,9 +5166,6 @@ snapshots:
       ini: 6.0.0
 
   gopd@1.2.0:
-    optional: true
-
-  graceful-fs@4.2.11:
     optional: true
 
   graceful-fs@4.2.12: {}
@@ -5231,7 +5217,7 @@ snapshots:
 
   ini@6.0.0: {}
 
-  ioredis@6.1.1:
+  ioredis@6.2.0:
     dependencies:
       '@ioredis/commands': 2.4.0
       debug: 4.4.3
@@ -5338,7 +5324,7 @@ snapshots:
       '@jest/types': 30.3.0
       '@types/stack-utils': 2.0.3
       chalk: 4.1.2
-      graceful-fs: 4.2.11
+      graceful-fs: 4.2.12
       picomatch: 4.0.7
       pretty-format: 30.3.0
       slash: 3.0.0
@@ -5348,7 +5334,7 @@ snapshots:
   jest-mock@30.3.0:
     dependencies:
       '@jest/types': 30.3.0
-      '@types/node': 26.6.5
+      '@types/node': 26.6.11
       jest-util: 30.3.0
     optional: true
 
@@ -5358,10 +5344,10 @@ snapshots:
   jest-util@30.3.0:
     dependencies:
       '@jest/types': 30.3.0
-      '@types/node': 26.6.5
+      '@types/node': 26.6.11
       chalk: 4.1.2
       ci-info: 4.4.0
-      graceful-fs: 4.2.11
+      graceful-fs: 4.2.12
       picomatch: 4.0.7
     optional: true
 
@@ -5592,7 +5578,7 @@ snapshots:
       mlly: 1.8.2
       pathe: 2.0.3
 
-  playwright-core@1.59.1:
+  playwright-core@1.66.1:
     optional: true
 
   possible-typed-array-names@1.1.0:
