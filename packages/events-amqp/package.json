@@ -72,9 +72,9 @@
     "@bufbuild/protobuf": "catalog:",
     "@connectum/events": "workspace:^",
     "@exodus/test": "catalog:",
-    "@testcontainers/toxiproxy": "^12.2.2",
+    "@testcontainers/toxiproxy": "^12.2.3",
     "c8": "catalog:",
-    "testcontainers": "^12.2.2",
+    "testcontainers": "^12.2.3",
     "tsup": "catalog:",
     "typescript": "catalog:"
   }
