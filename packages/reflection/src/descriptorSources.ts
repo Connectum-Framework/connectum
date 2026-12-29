@@ -13,6 +13,7 @@ import {
     FileDescriptorSetSchema,
     FileOptionsSchema,
     file_google_protobuf_descriptor,
+    SourceCodeInfoSchema,
 } from "@bufbuild/protobuf/wkt";
 
 /** Optional schema sources exposed to every reflection client. */
@@ -283,7 +284,15 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
             if (!sameBytes(toBinary(FileDescriptorProtoSchema, leftNormalized), toBinary(FileDescriptorProtoSchema, rightNormalized))) {
                 throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
             }
-            files.set(file.name, existingBootstrap ? file : existing);
+            const complete = existingBootstrap ? file : existing;
+            const bootstrap = existingBootstrap ? existing : file;
+            if (complete.sourceCodeInfo === undefined && bootstrap.sourceCodeInfo !== undefined) {
+                const merged = clone(FileDescriptorProtoSchema, complete);
+                merged.sourceCodeInfo = clone(SourceCodeInfoSchema, bootstrap.sourceCodeInfo);
+                files.set(file.name, merged);
+            } else {
+                files.set(file.name, complete);
+            }
             return;
         }
     }

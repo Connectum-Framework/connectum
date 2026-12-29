@@ -246,6 +246,14 @@ describe("reflection descriptor inputs", () => {
                 assert.equal(merged.sourceCodeInfo?.location[0]?.leadingComments, "supplied descriptor comment\n");
             }
         }
+        const plainSupplied = clone(FileDescriptorProtoSchema, bootstrap);
+        plainSupplied.options = create(FileOptionsSchema, { javaPackage: "com.google.protobuf" });
+        for (const merged of [mergeSources([annotatedBootstrap], [plainSupplied])[0], mergeSources([plainSupplied], [annotatedBootstrap])[0]]) {
+            assert.ok(merged);
+            assert.notStrictEqual(merged, plainSupplied);
+            assert.equal(merged.sourceCodeInfo?.location[0]?.leadingComments, "bootstrap comment\n");
+        }
+        assert.equal(plainSupplied.sourceCodeInfo, undefined);
 
         const changedNumber = clone(FileDescriptorProtoSchema, bootstrap);
         const packageField = changedNumber.messageType.find((entry) => entry.name === "FileDescriptorProto")?.field.find((entry) => entry.name === "package");
