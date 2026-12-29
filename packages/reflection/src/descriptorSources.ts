@@ -2,6 +2,8 @@ import { clearField, clone, createFileRegistry, type DescField, type DescFile, f
 import { isReflectMessage, type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import {
     type DescriptorProto,
+    type ExtensionRangeOptions,
+    ExtensionRangeOptions_DeclarationSchema,
     type FieldDescriptorProto,
     FieldOptions_OptionRetention,
     FieldOptionsSchema,
@@ -19,6 +21,10 @@ export interface ReflectionOptions {
 }
 
 type SourceOnlyOptions = Map<string, Set<number>>;
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+    return left.length === right.length && left.every((byte, index) => byte === right[index]);
+}
 
 function collectSourceOnlyOptions(files: Iterable<FileDescriptorProto>): SourceOnlyOptions {
     const sourceOnly: SourceOnlyOptions = new Map();
@@ -98,7 +104,26 @@ function runtimeDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOpti
     return { bytes: toBinary(FileDescriptorProtoSchema, normalized), hasSourceOnlyOptions };
 }
 
-function mergeSourceMetadata(left: ReflectMessage, right: ReflectMessage, sourceOnly: SourceOnlyOptions): void {
+function mergeExtensionRangeDeclarations(left: ExtensionRangeOptions, right: ExtensionRangeOptions, fileName: string, preferLeftOrder: boolean): void {
+    const primary = preferLeftOrder ? left.declaration : right.declaration;
+    const secondary = preferLeftOrder ? right.declaration : left.declaration;
+    const byNumber = new Map<number, ExtensionRangeOptions["declaration"][number]>();
+    for (const declaration of [...primary, ...secondary]) {
+        const prior = byNumber.get(declaration.number);
+        if (prior === undefined) {
+            byNumber.set(declaration.number, declaration);
+            continue;
+        }
+        const priorBytes = toBinary(ExtensionRangeOptions_DeclarationSchema, prior);
+        const currentBytes = toBinary(ExtensionRangeOptions_DeclarationSchema, declaration);
+        if (!sameBytes(priorBytes, currentBytes)) {
+            throw new Error(`Reflection: conflicting declaration ${declaration.number} in "${fileName}"`);
+        }
+    }
+    right.declaration = [...byNumber.values()];
+}
+
+function mergeSourceMetadata(left: ReflectMessage, right: ReflectMessage, sourceOnly: SourceOnlyOptions, fileName: string, preferLeftOrder: boolean): void {
     const numbers = sourceOnly.get(left.desc.typeName);
     if (numbers !== undefined) {
         const leftUnknown = (left.getUnknown() ?? []).filter((field) => numbers.has(field.no));
@@ -110,9 +135,12 @@ function mergeSourceMetadata(left: ReflectMessage, right: ReflectMessage, source
         }
     }
 
+    const isRangeOptions = left.desc.typeName === "google.protobuf.ExtensionRangeOptions";
     for (const field of left.fields) {
         if (field.name === "source_code_info" || !left.isSet(field)) continue;
-        if (isSourceOnlyField(field)) {
+        if (isRangeOptions && field.name === "declaration") {
+            mergeExtensionRangeDeclarations(left.message as ExtensionRangeOptions, right.message as ExtensionRangeOptions, fileName, preferLeftOrder);
+        } else if (isSourceOnlyField(field)) {
             if (!right.isSet(field)) right.set(field, left.get(field));
         } else if (field.fieldKind === "message") {
             if (!right.isSet(field)) {
@@ -120,14 +148,18 @@ function mergeSourceMetadata(left: ReflectMessage, right: ReflectMessage, source
             } else {
                 const leftValue = left.get(field);
                 const rightValue = right.get(field);
-                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) mergeSourceMetadata(leftValue, rightValue, sourceOnly);
+                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) {
+                    mergeSourceMetadata(leftValue, rightValue, sourceOnly, fileName, preferLeftOrder);
+                }
             }
         } else if (field.fieldKind === "list" && field.listKind === "message") {
             const rightList = right.get(field);
             let index = 0;
             for (const leftValue of left.get(field)) {
                 const rightValue = rightList.get(index++);
-                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) mergeSourceMetadata(leftValue, rightValue, sourceOnly);
+                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) {
+                    mergeSourceMetadata(leftValue, rightValue, sourceOnly, fileName, preferLeftOrder);
+                }
             }
         }
     }
@@ -185,7 +217,7 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
     if (file.name === "google/protobuf/descriptor.proto") return;
     const left = runtimeDefinition(existing, sourceOnly);
     const right = runtimeDefinition(file, sourceOnly);
-    if (left.bytes.length !== right.bytes.length || !left.bytes.every((byte, index) => byte === right.bytes[index])) {
+    if (!sameBytes(left.bytes, right.bytes)) {
         throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
     }
     if (!left.hasSourceOnlyOptions && existing.sourceCodeInfo === undefined) {
@@ -195,7 +227,8 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
     const merged = clone(FileDescriptorProtoSchema, file);
     if (left.hasSourceOnlyOptions) {
         const metadata = clone(FileDescriptorProtoSchema, existing);
-        mergeSourceMetadata(reflect(FileDescriptorProtoSchema, metadata), reflect(FileDescriptorProtoSchema, merged), sourceOnly);
+        const preferLeftOrder = file.sourceCodeInfo === undefined && existing.sourceCodeInfo !== undefined;
+        mergeSourceMetadata(reflect(FileDescriptorProtoSchema, metadata), reflect(FileDescriptorProtoSchema, merged), sourceOnly, file.name, preferLeftOrder);
     }
     if (file.sourceCodeInfo === undefined && existing.sourceCodeInfo !== undefined) merged.sourceCodeInfo = existing.sourceCodeInfo;
     files.set(file.name, merged);

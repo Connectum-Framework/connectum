@@ -87,6 +87,17 @@ function sourceOnlyFixture(optionsShape: "absent" | "empty") {
     return { options, generated, supplied };
 }
 
+function legacyWithDeclarations(declarations: ReadonlyArray<{ number: number; fullName: string }>): FileDescriptorProto {
+    const file = clone(FileDescriptorProtoSchema, file_fixture_v1_legacy.proto);
+    const range = file.messageType.find((message) => message.name === "Extendable")?.extensionRange[0];
+    assert.ok(range);
+    range.options = create(ExtensionRangeOptionsSchema, {
+        declaration: [...declarations],
+        verification: ExtensionRangeOptions_VerificationState.DECLARATION,
+    });
+    return file;
+}
+
 function generatedServiceFile(generated: FileDescriptorProto, options: FileDescriptorProto) {
     const registry = createFileRegistry(create(FileDescriptorSetSchema, { file: fixtureFiles(generated, options) }));
     const file = [...registry.files].find((entry) => entry.proto.name === generated.name);
@@ -213,6 +224,42 @@ describe("reflection descriptor inputs", () => {
             () => snapshotSources({ files: [file_fixture_v1_legacy], fileDescriptorSet: binary(runtimeChanged) }),
             /conflicting definitions of "fixture\/v1\/legacy.proto"/,
         );
+    });
+
+    it("merges extension range declarations by number and preserves metadata order", () => {
+        const left = legacyWithDeclarations([
+            { number: 100, fullName: ".fixture.v1.left" },
+            { number: 101, fullName: ".fixture.v1.shared" },
+        ]);
+        const right = legacyWithDeclarations([
+            { number: 101, fullName: ".fixture.v1.shared" },
+            { number: 102, fullName: ".fixture.v1.right" },
+        ]);
+        const merged = mergeSources([left], [right])[0];
+        assert.ok(merged);
+        const declarations = merged.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options?.declaration;
+        assert.ok(declarations);
+        assert.deepEqual(declarations.map((declaration) => declaration.number), [101, 102, 100]);
+
+        const withComments = legacyWithDeclarations([
+            { number: 100, fullName: ".fixture.v1.left" },
+            { number: 101, fullName: ".fixture.v1.shared" },
+        ]);
+        withComments.sourceCodeInfo = create(SourceCodeInfoSchema, {
+            location: [{ path: [4, 0, 5, 0, 3, 2, 0], leadingComments: "left comment\n" }],
+        });
+        const preferred = mergeSources([withComments], [right])[0];
+        assert.ok(preferred);
+        const preferredDeclarations = preferred.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options?.declaration;
+        assert.ok(preferredDeclarations);
+        assert.deepEqual(preferredDeclarations.map((declaration) => declaration.number), [100, 101, 102]);
+        assert.equal(preferred.sourceCodeInfo?.location[0]?.leadingComments, "left comment\n");
+    });
+
+    it("rejects conflicting extension range declarations with the same number", () => {
+        const left = legacyWithDeclarations([{ number: 100, fullName: ".fixture.v1.left" }]);
+        const right = legacyWithDeclarations([{ number: 100, fullName: ".fixture.v1.right" }]);
+        assert.throws(() => mergeSources([left], [right]), /conflicting declaration 100 in "fixture\/v1\/legacy\.proto"/);
     });
 
     it("distinguishes a changed custom option from a source comment and allows a clean retry", () => {
