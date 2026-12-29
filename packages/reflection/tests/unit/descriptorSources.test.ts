@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { clearExtension, clearField, clone, create, createFileRegistry, getExtension, type MessageInitShape, setExtension, toBinary } from "@bufbuild/protobuf";
 import {
+    ExtensionRangeOptions_VerificationState,
+    ExtensionRangeOptionsSchema,
+    FeatureSet_FieldPresence,
+    FeatureSetSchema,
     FieldOptions_OptionRetention,
     FieldOptionsSchema,
     type FileDescriptorProto,
     FileDescriptorProtoSchema,
     FileDescriptorSetSchema,
     MethodDescriptorProtoSchema,
+    MethodOptionsSchema,
     SourceCodeInfoSchema,
 } from "@bufbuild/protobuf/wkt";
 import { mergeSources, snapshotSources } from "../../src/descriptorSources.ts";
@@ -33,11 +38,33 @@ function fixtureFiles(service: FileDescriptorProto, options: FileDescriptorProto
     });
 }
 
-function sourceOnlyFixture(optionsShape: "absent" | "empty") {
+function sourceOnlyOptions(): FileDescriptorProto {
     const options = clone(FileDescriptorProtoSchema, file_fixture_v1_options.proto);
     const auditExtension = options.extension[0];
     assert.ok(auditExtension);
     auditExtension.options = create(FieldOptionsSchema, { retention: FieldOptions_OptionRetention.RETENTION_SOURCE });
+    return options;
+}
+
+function serviceWithAudit(values: ReadonlyArray<string | undefined>): FileDescriptorProto {
+    const service = clone(FileDescriptorProtoSchema, FixtureService.file.proto);
+    service.service[0]?.method.forEach((method, index) => {
+        const methodOptions = method.options;
+        if (methodOptions) clearExtension(methodOptions, audit);
+        const value = values[index];
+        if (value === undefined) {
+            clearField(method, MethodDescriptorProtoSchema.field.options);
+        } else {
+            const options = method.options ?? create(MethodOptionsSchema);
+            setExtension(options, audit, value);
+            method.options = options;
+        }
+    });
+    return service;
+}
+
+function sourceOnlyFixture(optionsShape: "absent" | "empty") {
+    const options = sourceOnlyOptions();
 
     const generated = clone(FileDescriptorProtoSchema, FixtureService.file.proto);
     const generatedMethod = generated.service[0]?.method[0];
@@ -138,6 +165,54 @@ describe("reflection descriptor inputs", () => {
         for (const [, collect] of sourcePaths(generated, options, suppliedSet)) {
             assert.throws(collect, /conflicting definitions of "fixture\/v1\/service.proto"/);
         }
+    });
+
+    it("preserves distinct source-only method options from both descriptor copies", () => {
+        const options = sourceOnlyOptions();
+        const left = serviceWithAudit(["left only", "left ping"]);
+        const right = serviceWithAudit([undefined, "right ping"]);
+        const rightSet = binary(...fixtureFiles(right, options));
+        for (const [, collect] of sourcePaths(left, options, rightSet)) {
+            const file = collect().find((source) => source.name === right.name);
+            assert.ok(file);
+            const methods = file.service[0]?.method;
+            assert.ok(methods);
+            const firstOptions = methods[0]?.options;
+            const secondOptions = methods[1]?.options;
+            assert.ok(firstOptions);
+            assert.ok(secondOptions);
+            assert.equal(getExtension(firstOptions, audit), "left only");
+            assert.equal(getExtension(secondOptions, audit), "right ping");
+        }
+    });
+
+    it("strips built-in source-retained extension range fields and keeps runtime fields", () => {
+        const supplied = clone(FileDescriptorProtoSchema, file_fixture_v1_legacy.proto);
+        const extendable = supplied.messageType.find((message) => message.name === "Extendable");
+        assert.ok(extendable);
+        const range = extendable.extensionRange[0];
+        assert.ok(range);
+        range.options = create(ExtensionRangeOptionsSchema, {
+            declaration: [{ number: 100, fullName: ".fixture.v1.top_ext" }],
+            verification: ExtensionRangeOptions_VerificationState.DECLARATION,
+        });
+
+        const sources = snapshotSources({ files: [file_fixture_v1_legacy], fileDescriptorSet: binary(supplied) });
+        const file = sources.find((source) => source.name === supplied.name);
+        assert.ok(file);
+        const mergedOptions = file.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options;
+        assert.ok(mergedOptions);
+        assert.equal(mergedOptions.declaration[0]?.number, 100);
+        assert.equal(mergedOptions.verification, ExtensionRangeOptions_VerificationState.DECLARATION);
+
+        const runtimeChanged = clone(FileDescriptorProtoSchema, supplied);
+        const runtimeOptions = runtimeChanged.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options;
+        assert.ok(runtimeOptions);
+        runtimeOptions.features = create(FeatureSetSchema, { fieldPresence: FeatureSet_FieldPresence.EXPLICIT });
+        assert.throws(
+            () => snapshotSources({ files: [file_fixture_v1_legacy], fileDescriptorSet: binary(runtimeChanged) }),
+            /conflicting definitions of "fixture\/v1\/legacy.proto"/,
+        );
     });
 
     it("distinguishes a changed custom option from a source comment and allows a clean retry", () => {

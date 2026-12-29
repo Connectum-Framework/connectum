@@ -1,4 +1,4 @@
-import { clearField, clone, createFileRegistry, type DescFile, fromBinary, isFieldSet, toBinary } from "@bufbuild/protobuf";
+import { clearField, clone, createFileRegistry, type DescField, type DescFile, fromBinary, isFieldSet, toBinary } from "@bufbuild/protobuf";
 import { isReflectMessage, type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import {
     type DescriptorProto,
@@ -46,6 +46,10 @@ function collectSourceOnlyOptions(files: Iterable<FileDescriptorProto>): SourceO
     return sourceOnly;
 }
 
+function isSourceOnlyField(field: DescField): boolean {
+    return field.proto.options?.retention === FieldOptions_OptionRetention.RETENTION_SOURCE;
+}
+
 function stripSourceOnlyOptions(message: ReflectMessage, sourceOnly: SourceOnlyOptions): boolean {
     let stripped = false;
     const numbers = sourceOnly.get(message.desc.typeName);
@@ -59,11 +63,14 @@ function stripSourceOnlyOptions(message: ReflectMessage, sourceOnly: SourceOnlyO
     }
     for (const field of message.fields) {
         if (!message.isSet(field)) continue;
-        if (field.fieldKind === "message") {
+        if (isSourceOnlyField(field)) {
+            message.clear(field);
+            stripped = true;
+        } else if (field.fieldKind === "message") {
             const value = message.get(field);
             if (isReflectMessage(value)) {
                 if (stripSourceOnlyOptions(value, sourceOnly)) stripped = true;
-                if (isEmptyOptions(value, sourceOnly)) message.clear(field);
+                if (field.name === "options" && isEmptyOptions(value, sourceOnly)) message.clear(field);
             }
         } else if (field.fieldKind === "list" && field.listKind === "message") {
             for (const value of message.get(field)) {
@@ -74,20 +81,56 @@ function stripSourceOnlyOptions(message: ReflectMessage, sourceOnly: SourceOnlyO
     return stripped;
 }
 
-// A relevant options message with no runtime fields or unknowns left is
-// equivalent to an absent one (protoc-gen-es omits source-only options).
+// An options message with only source-retained fields left is equivalent to an
+// absent one (protoc-gen-es omits them, while Buf images retain them).
 function isEmptyOptions(message: ReflectMessage, sourceOnly: SourceOnlyOptions): boolean {
-    return sourceOnly.has(message.desc.typeName) && (message.getUnknown()?.length ?? 0) === 0 && !message.fields.some((field) => message.isSet(field));
+    return (
+        (sourceOnly.has(message.desc.typeName) || message.fields.some(isSourceOnlyField)) &&
+        (message.getUnknown()?.length ?? 0) === 0 &&
+        !message.fields.some((field) => message.isSet(field))
+    );
 }
 
 function runtimeDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): { bytes: Uint8Array; hasSourceOnlyOptions: boolean } {
-    if (sourceOnly.size === 0) {
-        return { bytes: toBinary(FileDescriptorProtoSchema, { ...file, sourceCodeInfo: undefined }), hasSourceOnlyOptions: false };
-    }
     const normalized = clone(FileDescriptorProtoSchema, file);
     clearField(normalized, FileDescriptorProtoSchema.field.sourceCodeInfo);
     const hasSourceOnlyOptions = stripSourceOnlyOptions(reflect(FileDescriptorProtoSchema, normalized), sourceOnly);
     return { bytes: toBinary(FileDescriptorProtoSchema, normalized), hasSourceOnlyOptions };
+}
+
+function mergeSourceMetadata(left: ReflectMessage, right: ReflectMessage, sourceOnly: SourceOnlyOptions): void {
+    const numbers = sourceOnly.get(left.desc.typeName);
+    if (numbers !== undefined) {
+        const leftUnknown = (left.getUnknown() ?? []).filter((field) => numbers.has(field.no));
+        if (leftUnknown.length > 0) {
+            const rightUnknown = right.getUnknown() ?? [];
+            const present = new Set(rightUnknown.map((field) => field.no));
+            const missing = leftUnknown.filter((field) => !present.has(field.no));
+            if (missing.length > 0) right.setUnknown([...rightUnknown, ...missing]);
+        }
+    }
+
+    for (const field of left.fields) {
+        if (field.name === "source_code_info" || !left.isSet(field)) continue;
+        if (isSourceOnlyField(field)) {
+            if (!right.isSet(field)) right.set(field, left.get(field));
+        } else if (field.fieldKind === "message") {
+            if (!right.isSet(field)) {
+                right.set(field, left.get(field));
+            } else {
+                const leftValue = left.get(field);
+                const rightValue = right.get(field);
+                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) mergeSourceMetadata(leftValue, rightValue, sourceOnly);
+            }
+        } else if (field.fieldKind === "list" && field.listKind === "message") {
+            const rightList = right.get(field);
+            let index = 0;
+            for (const leftValue of left.get(field)) {
+                const rightValue = rightList.get(index++);
+                if (isReflectMessage(leftValue) && isReflectMessage(rightValue)) mergeSourceMetadata(leftValue, rightValue, sourceOnly);
+            }
+        }
+    }
 }
 
 function readSet(bytes: Uint8Array): FileDescriptorProto[] {
@@ -140,15 +183,22 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
     }
     // Protobuf-ES bootstraps descriptor.proto without some options and reserved ranges.
     if (file.name === "google/protobuf/descriptor.proto") return;
-    const left = runtimeDefinition(existing, sourceOnly).bytes;
+    const left = runtimeDefinition(existing, sourceOnly);
     const right = runtimeDefinition(file, sourceOnly);
-    if (left.length !== right.bytes.length || !left.every((byte, index) => byte === right.bytes[index])) {
+    if (left.bytes.length !== right.bytes.length || !left.bytes.every((byte, index) => byte === right.bytes[index])) {
         throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
     }
-    if (!right.hasSourceOnlyOptions && file.sourceCodeInfo === undefined) return;
-    const base = right.hasSourceOnlyOptions ? file : existing;
-    const sourceCodeInfo = file.sourceCodeInfo ?? existing.sourceCodeInfo;
-    files.set(file.name, sourceCodeInfo === undefined ? base : { ...base, sourceCodeInfo });
+    if (!left.hasSourceOnlyOptions && existing.sourceCodeInfo === undefined) {
+        files.set(file.name, file);
+        return;
+    }
+    const merged = clone(FileDescriptorProtoSchema, file);
+    if (left.hasSourceOnlyOptions) {
+        const metadata = clone(FileDescriptorProtoSchema, existing);
+        mergeSourceMetadata(reflect(FileDescriptorProtoSchema, metadata), reflect(FileDescriptorProtoSchema, merged), sourceOnly);
+    }
+    if (file.sourceCodeInfo === undefined && existing.sourceCodeInfo !== undefined) merged.sourceCodeInfo = existing.sourceCodeInfo;
+    files.set(file.name, merged);
 }
 
 export function snapshotSources(options: ReflectionOptions): FileDescriptorProto[] {
