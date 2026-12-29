@@ -1,5 +1,11 @@
 # @connectum/reflection
 
+## 1.4.0
+
+### Minor Changes
+
+- [#742](https://github.com/Connectum-Framework/connectum/pull/742) [`d5f00c3`](https://github.com/Connectum-Framework/connectum/commit/d5f00c3671cf0be6c0b4bcd01c4116f1358ff1e4) Thanks [@intech](https://github.com/intech)! - Add `Reflection({ files, fileDescriptorSet })` to expose extra schemas and preserve source comments for clients such as `connectum proto sync`. Only pass files and comments that every reflection client may read. Conflicting application schemas prevent startup. Calling `Reflection()` without options keeps the existing behavior.
+
 ## 1.3.0
 
 ### Minor Changes
