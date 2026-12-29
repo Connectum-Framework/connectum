@@ -430,6 +430,14 @@ describe("explicit reflection sources", () => {
                 const options = remaining[0]?.service[0]?.method[0]?.options;
                 assert.ok(options);
                 assert.equal(getExtension(options, audit), "read");
+                const descriptorProto = remaining.find(file => file.name === "google/protobuf/descriptor.proto");
+                assert.ok(descriptorProto);
+                assert.equal(descriptorProto.options?.javaPackage, "com.google.protobuf");
+                assert.ok(descriptorProto.sourceCodeInfo?.location.some(location => location.leadingComments.trim().length > 0));
+                const serviceDescriptor = descriptorProto.messageType.find(message => message.name === "ServiceDescriptorProto");
+                assert.ok(serviceDescriptor?.reservedName.includes("stream"));
+                const fileDescriptorSet = descriptorProto.messageType.find(message => message.name === "FileDescriptorSet");
+                assert.strictEqual(fileDescriptorSet?.extensionRange[0]?.options?.declaration[0]?.number, 536000000);
                 assert.deepStrictEqual(descriptors(independent).map(file => file.name), ["fixture/v1/multi.proto"]);
             });
         }

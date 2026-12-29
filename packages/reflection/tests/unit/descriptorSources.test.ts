@@ -11,6 +11,8 @@ import {
     type FileDescriptorProto,
     FileDescriptorProtoSchema,
     FileDescriptorSetSchema,
+    FileOptionsSchema,
+    file_google_protobuf_descriptor,
     MethodDescriptorProtoSchema,
     MethodOptionsSchema,
     SourceCodeInfoSchema,
@@ -224,6 +226,44 @@ describe("reflection descriptor inputs", () => {
             () => snapshotSources({ files: [file_fixture_v1_legacy], fileDescriptorSet: binary(runtimeChanged) }),
             /conflicting definitions of "fixture\/v1\/legacy.proto"/,
         );
+    });
+
+    it("compares descriptor.proto to the Protobuf-ES bootstrap and rejects conflicts", () => {
+        const bootstrap = file_google_protobuf_descriptor.proto;
+        const supplied = clone(FileDescriptorProtoSchema, bootstrap);
+        supplied.options = create(FileOptionsSchema, { javaPackage: "com.google.protobuf" });
+        supplied.sourceCodeInfo = create(SourceCodeInfoSchema, {
+            location: [{ path: [4, 0], leadingComments: "supplied descriptor comment\n" }],
+        });
+        const annotatedBootstrap = clone(FileDescriptorProtoSchema, bootstrap);
+        annotatedBootstrap.sourceCodeInfo = create(SourceCodeInfoSchema, {
+            location: [{ path: [4, 0], leadingComments: "bootstrap comment\n" }],
+        });
+        for (const existing of [bootstrap, annotatedBootstrap]) {
+            for (const merged of [mergeSources([existing], [supplied])[0], mergeSources([supplied], [existing])[0]]) {
+                assert.ok(merged);
+                assert.equal(merged.options?.javaPackage, "com.google.protobuf");
+                assert.equal(merged.sourceCodeInfo?.location[0]?.leadingComments, "supplied descriptor comment\n");
+            }
+        }
+
+        const changedNumber = clone(FileDescriptorProtoSchema, bootstrap);
+        const packageField = changedNumber.messageType.find((entry) => entry.name === "FileDescriptorProto")?.field.find((entry) => entry.name === "package");
+        assert.ok(packageField);
+        packageField.number = 3;
+        assert.throws(() => mergeSources([bootstrap], [changedNumber]), /conflicting definitions of "google\/protobuf\/descriptor\.proto"/);
+
+        const changedOption = clone(FileDescriptorProtoSchema, bootstrap);
+        const optionField = changedOption.messageType.find((entry) => entry.name === "FileDescriptorProto")?.field[0];
+        assert.ok(optionField);
+        optionField.options = create(FieldOptionsSchema, { deprecated: true });
+        assert.throws(() => mergeSources([bootstrap], [changedOption]), /conflicting definitions of "google\/protobuf\/descriptor\.proto"/);
+
+        const externalA = clone(FileDescriptorProtoSchema, bootstrap);
+        externalA.options = create(FileOptionsSchema, { javaPackage: "a" });
+        const externalB = clone(FileDescriptorProtoSchema, bootstrap);
+        externalB.options = create(FileOptionsSchema, { javaPackage: "b" });
+        assert.throws(() => mergeSources([externalA], [externalB]), /conflicting definitions of "google\/protobuf\/descriptor\.proto"/);
     });
 
     it("merges extension range declarations by number and preserves metadata order", () => {

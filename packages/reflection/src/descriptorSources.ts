@@ -2,6 +2,7 @@ import { clearField, clone, createFileRegistry, type DescField, type DescFile, f
 import { isReflectMessage, type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import {
     type DescriptorProto,
+    type EnumDescriptorProto,
     type ExtensionRangeOptions,
     ExtensionRangeOptions_DeclarationSchema,
     type FieldDescriptorProto,
@@ -10,6 +11,8 @@ import {
     type FileDescriptorProto,
     FileDescriptorProtoSchema,
     FileDescriptorSetSchema,
+    FileOptionsSchema,
+    file_google_protobuf_descriptor,
 } from "@bufbuild/protobuf/wkt";
 
 /** Optional schema sources exposed to every reflection client. */
@@ -24,6 +27,20 @@ type SourceOnlyOptions = Map<string, Set<number>>;
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
     return left.length === right.length && left.every((byte, index) => byte === right[index]);
+}
+
+const STANDARD_FILE_CODEGEN_OPTIONS = [
+    FileOptionsSchema.field.javaPackage,
+    FileOptionsSchema.field.javaOuterClassname,
+    FileOptionsSchema.field.optimizeFor,
+    FileOptionsSchema.field.goPackage,
+    FileOptionsSchema.field.ccEnableArenas,
+    FileOptionsSchema.field.objcClassPrefix,
+    FileOptionsSchema.field.csharpNamespace,
+];
+
+function isBootstrapDescriptor(file: FileDescriptorProto, bootstrapBytes: Uint8Array): boolean {
+    return sameBytes(toBinary(FileDescriptorProtoSchema, { ...file, sourceCodeInfo: undefined }), bootstrapBytes);
 }
 
 function collectSourceOnlyOptions(files: Iterable<FileDescriptorProto>): SourceOnlyOptions {
@@ -97,11 +114,49 @@ function isEmptyOptions(message: ReflectMessage, sourceOnly: SourceOnlyOptions):
     );
 }
 
-function runtimeDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): { bytes: Uint8Array; hasSourceOnlyOptions: boolean } {
+function normalizedDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): { file: FileDescriptorProto; hasSourceOnlyOptions: boolean } {
     const normalized = clone(FileDescriptorProtoSchema, file);
     clearField(normalized, FileDescriptorProtoSchema.field.sourceCodeInfo);
     const hasSourceOnlyOptions = stripSourceOnlyOptions(reflect(FileDescriptorProtoSchema, normalized), sourceOnly);
-    return { bytes: toBinary(FileDescriptorProtoSchema, normalized), hasSourceOnlyOptions };
+    return { file: normalized, hasSourceOnlyOptions };
+}
+
+function runtimeDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): { bytes: Uint8Array; hasSourceOnlyOptions: boolean } {
+    const normalized = normalizedDefinition(file, sourceOnly);
+    return { bytes: toBinary(FileDescriptorProtoSchema, normalized.file), hasSourceOnlyOptions: normalized.hasSourceOnlyOptions };
+}
+
+function normalizeDescriptorField(field: FieldDescriptorProto): void {
+    const options = field.options;
+    if (options !== undefined) clearField(options, FieldOptionsSchema.field.featureSupport);
+}
+
+function normalizeDescriptorEnum(enumType: EnumDescriptorProto): void {
+    enumType.reservedRange = [];
+    enumType.reservedName = [];
+}
+
+function normalizeDescriptorMessage(message: DescriptorProto): void {
+    message.reservedRange = [];
+    message.reservedName = [];
+    for (const field of message.field) normalizeDescriptorField(field);
+    for (const extension of message.extension) normalizeDescriptorField(extension);
+    for (const nested of message.nestedType) normalizeDescriptorMessage(nested);
+    for (const enumType of message.enumType) normalizeDescriptorEnum(enumType);
+}
+
+function normalizeDescriptorFile(file: FileDescriptorProto): void {
+    const options = file.options;
+    if (options !== undefined) {
+        for (const field of STANDARD_FILE_CODEGEN_OPTIONS) clearField(options, field);
+        const reflected = reflect(FileOptionsSchema, options);
+        if ((reflected.getUnknown()?.length ?? 0) === 0 && !reflected.fields.some((field) => reflected.isSet(field))) {
+            clearField(file, FileDescriptorProtoSchema.field.options);
+        }
+    }
+    for (const field of file.extension) normalizeDescriptorField(field);
+    for (const message of file.messageType) normalizeDescriptorMessage(message);
+    for (const enumType of file.enumType) normalizeDescriptorEnum(enumType);
 }
 
 function mergeExtensionRangeDeclarations(left: ExtensionRangeOptions, right: ExtensionRangeOptions, fileName: string, preferLeftOrder: boolean): void {
@@ -213,8 +268,25 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
         files.set(file.name, file);
         return;
     }
-    // Protobuf-ES bootstraps descriptor.proto without some options and reserved ranges.
-    if (file.name === "google/protobuf/descriptor.proto") return;
+    if (file.name === "google/protobuf/descriptor.proto") {
+        // Protobuf-ES bootstraps descriptor.proto without file codegen options,
+        // reserved ranges/names, and source-only fields. Normalize only against
+        // the actual bootstrap copy; unrelated external copies stay strict.
+        const bootstrapBytes = toBinary(FileDescriptorProtoSchema, file_google_protobuf_descriptor.proto);
+        const existingBootstrap = isBootstrapDescriptor(existing, bootstrapBytes);
+        const incomingBootstrap = isBootstrapDescriptor(file, bootstrapBytes);
+        if (existingBootstrap !== incomingBootstrap) {
+            const leftNormalized = normalizedDefinition(existing, sourceOnly).file;
+            const rightNormalized = normalizedDefinition(file, sourceOnly).file;
+            normalizeDescriptorFile(leftNormalized);
+            normalizeDescriptorFile(rightNormalized);
+            if (!sameBytes(toBinary(FileDescriptorProtoSchema, leftNormalized), toBinary(FileDescriptorProtoSchema, rightNormalized))) {
+                throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
+            }
+            files.set(file.name, existingBootstrap ? file : existing);
+            return;
+        }
+    }
     const left = runtimeDefinition(existing, sourceOnly);
     const right = runtimeDefinition(file, sourceOnly);
     if (!sameBytes(left.bytes, right.bytes)) {
