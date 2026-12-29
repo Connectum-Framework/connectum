@@ -93,7 +93,7 @@
     "@connectrpc/connect": "catalog:",
     "@connectrpc/connect-node": "catalog:",
     "citty": "^0.2.2",
-    "giget": "^3.3.1"
+    "giget": "^3.3.2"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
