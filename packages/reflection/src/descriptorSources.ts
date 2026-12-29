@@ -1,5 +1,14 @@
-import { createFileRegistry, type DescFile, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { type FileDescriptorProto, FileDescriptorProtoSchema, FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
+import { clearField, clone, createFileRegistry, type DescFile, fromBinary, isFieldSet, toBinary } from "@bufbuild/protobuf";
+import { isReflectMessage, type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
+import {
+    type DescriptorProto,
+    type FieldDescriptorProto,
+    FieldOptions_OptionRetention,
+    FieldOptionsSchema,
+    type FileDescriptorProto,
+    FileDescriptorProtoSchema,
+    FileDescriptorSetSchema,
+} from "@bufbuild/protobuf/wkt";
 
 /** Optional schema sources exposed to every reflection client. */
 export interface ReflectionOptions {
@@ -7,6 +16,78 @@ export interface ReflectionOptions {
     readonly files?: readonly DescFile[];
     /** Binary FileDescriptorSet or Buf image including imports. Publishes source comments when present. */
     readonly fileDescriptorSet?: Uint8Array;
+}
+
+type SourceOnlyOptions = Map<string, Set<number>>;
+
+function collectSourceOnlyOptions(files: Iterable<FileDescriptorProto>): SourceOnlyOptions {
+    const sourceOnly: SourceOnlyOptions = new Map();
+    function addExtension(extension: FieldDescriptorProto): void {
+        if (extension.extendee === "") return;
+        const options = extension.options;
+        if (options === undefined || !isFieldSet(options, FieldOptionsSchema.field.retention)) return;
+        if (options.retention !== FieldOptions_OptionRetention.RETENTION_SOURCE) return;
+        const extendee = extension.extendee.startsWith(".") ? extension.extendee.slice(1) : extension.extendee;
+        let numbers = sourceOnly.get(extendee);
+        if (numbers === undefined) {
+            numbers = new Set();
+            sourceOnly.set(extendee, numbers);
+        }
+        numbers.add(extension.number);
+    }
+    function visitMessage(message: DescriptorProto): void {
+        for (const extension of message.extension) addExtension(extension);
+        for (const nested of message.nestedType) visitMessage(nested);
+    }
+    for (const file of files) {
+        for (const extension of file.extension) addExtension(extension);
+        for (const message of file.messageType) visitMessage(message);
+    }
+    return sourceOnly;
+}
+
+function stripSourceOnlyOptions(message: ReflectMessage, sourceOnly: SourceOnlyOptions): boolean {
+    let stripped = false;
+    const numbers = sourceOnly.get(message.desc.typeName);
+    const unknown = message.getUnknown();
+    if (numbers !== undefined && unknown !== undefined) {
+        const kept = unknown.filter((field) => !numbers.has(field.no));
+        if (kept.length !== unknown.length) {
+            message.setUnknown(kept);
+            stripped = true;
+        }
+    }
+    for (const field of message.fields) {
+        if (!message.isSet(field)) continue;
+        if (field.fieldKind === "message") {
+            const value = message.get(field);
+            if (isReflectMessage(value)) {
+                if (stripSourceOnlyOptions(value, sourceOnly)) stripped = true;
+                if (isEmptyOptions(value, sourceOnly)) message.clear(field);
+            }
+        } else if (field.fieldKind === "list" && field.listKind === "message") {
+            for (const value of message.get(field)) {
+                if (isReflectMessage(value) && stripSourceOnlyOptions(value, sourceOnly)) stripped = true;
+            }
+        }
+    }
+    return stripped;
+}
+
+// A relevant options message with no runtime fields or unknowns left is
+// equivalent to an absent one (protoc-gen-es omits source-only options).
+function isEmptyOptions(message: ReflectMessage, sourceOnly: SourceOnlyOptions): boolean {
+    return sourceOnly.has(message.desc.typeName) && (message.getUnknown()?.length ?? 0) === 0 && !message.fields.some((field) => message.isSet(field));
+}
+
+function runtimeDefinition(file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): { bytes: Uint8Array; hasSourceOnlyOptions: boolean } {
+    if (sourceOnly.size === 0) {
+        return { bytes: toBinary(FileDescriptorProtoSchema, { ...file, sourceCodeInfo: undefined }), hasSourceOnlyOptions: false };
+    }
+    const normalized = clone(FileDescriptorProtoSchema, file);
+    clearField(normalized, FileDescriptorProtoSchema.field.sourceCodeInfo);
+    const hasSourceOnlyOptions = stripSourceOnlyOptions(reflect(FileDescriptorProtoSchema, normalized), sourceOnly);
+    return { bytes: toBinary(FileDescriptorProtoSchema, normalized), hasSourceOnlyOptions };
 }
 
 function readSet(bytes: Uint8Array): FileDescriptorProto[] {
@@ -48,12 +129,10 @@ function readSet(bytes: Uint8Array): FileDescriptorProto[] {
 }
 
 // Protobuf equality normally ignores unknown fields, including method options.
-// Compare serialized definitions so a changed option cannot masquerade as documentation.
-function definition(file: FileDescriptorProto): Uint8Array {
-    return toBinary(FileDescriptorProtoSchema, { ...file, sourceCodeInfo: undefined });
-}
-
-function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorProto): void {
+// Compare serialized runtime definitions so a changed option cannot masquerade
+// as documentation, while options declared RETENTION_SOURCE are absent from
+// protoc-gen-es descriptors and must not conflict with a Buf image.
+function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorProto, sourceOnly: SourceOnlyOptions): void {
     const existing = files.get(file.name);
     if (!existing) {
         files.set(file.name, file);
@@ -61,16 +140,19 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
     }
     // Protobuf-ES bootstraps descriptor.proto without some options and reserved ranges.
     if (file.name === "google/protobuf/descriptor.proto") return;
-    const left = definition(existing);
-    const right = definition(file);
-    if (left.length !== right.length || !left.every((byte, index) => byte === right[index])) {
+    const left = runtimeDefinition(existing, sourceOnly).bytes;
+    const right = runtimeDefinition(file, sourceOnly);
+    if (left.length !== right.bytes.length || !left.every((byte, index) => byte === right.bytes[index])) {
         throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
     }
-    if (file.sourceCodeInfo) files.set(file.name, { ...existing, sourceCodeInfo: file.sourceCodeInfo });
+    if (!right.hasSourceOnlyOptions && file.sourceCodeInfo === undefined) return;
+    const base = right.hasSourceOnlyOptions ? file : existing;
+    const sourceCodeInfo = file.sourceCodeInfo ?? existing.sourceCodeInfo;
+    files.set(file.name, sourceCodeInfo === undefined ? base : { ...base, sourceCodeInfo });
 }
 
 export function snapshotSources(options: ReflectionOptions): FileDescriptorProto[] {
-    const files = new Map<string, FileDescriptorProto>();
+    const incoming: FileDescriptorProto[] = [];
     // Visit by identity so different definitions with the same filename are checked.
     const seen = new Set<DescFile>();
     function visit(file: DescFile): void {
@@ -78,18 +160,22 @@ export function snapshotSources(options: ReflectionOptions): FileDescriptorProto
         seen.add(file);
         file.dependencies.forEach(visit);
         // A protobuf clone shares the raw bytes of unknown fields (including custom options).
-        addFile(files, fromBinary(FileDescriptorProtoSchema, toBinary(FileDescriptorProtoSchema, file.proto)));
+        incoming.push(fromBinary(FileDescriptorProtoSchema, toBinary(FileDescriptorProtoSchema, file.proto)));
     }
     options.files?.forEach(visit);
     if (options.fileDescriptorSet !== undefined) {
-        for (const file of readSet(options.fileDescriptorSet)) addFile(files, file);
+        incoming.push(...readSet(options.fileDescriptorSet));
     }
+    const sourceOnly = collectSourceOnlyOptions(incoming);
+    const files = new Map<string, FileDescriptorProto>();
+    for (const file of incoming) addFile(files, file, sourceOnly);
     return [...files.values()];
 }
 
 export function mergeSources(mounted: FileDescriptorProto[], extra: readonly FileDescriptorProto[]): FileDescriptorProto[] {
     if (!extra.length) return mounted;
+    const sourceOnly = collectSourceOnlyOptions([...mounted, ...extra]);
     const files = new Map(mounted.map((file) => [file.name, file]));
-    for (const file of extra) addFile(files, file);
+    for (const file of extra) addFile(files, file, sourceOnly);
     return [...files.values()];
 }
