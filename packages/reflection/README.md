@@ -54,6 +54,32 @@ grpcurl -plaintext localhost:5000 list
 buf curl --protocol grpc --http2-prior-knowledge http://localhost:5000 --list-methods
 ```
 
+## Publish extra schemas and comments
+
+Requires `@connectum/reflection` 1.4.0. Build a descriptor set from the same
+sources you used for code generation, including imports and source information.
+
+```bash
+buf build --as-file-descriptor-set -o descriptors.binpb
+```
+
+```typescript
+import { readFileSync } from 'node:fs';
+import { Reflection } from '@connectum/reflection';
+
+const reflection = Reflection({
+  fileDescriptorSet: readFileSync('descriptors.binpb'),
+});
+```
+
+Use `reflection` in the server's `protocols` array. You can also supply
+`files`, a list of Protobuf-ES file descriptors, on its own or alongside the
+binary set. All supplied schemas, imports and comments are visible to reflection
+clients. Only mounted services appear in the listing. `connectum proto sync`
+follows their imports, so unrelated files remain available by direct query only.
+An invalid set fails at construction. A conflict with an application schema
+prevents server startup. Rebuild the set after changing a schema.
+
 ## Constraints
 
 - The listing holds every mounted service, wherever `Reflection()` stands in
