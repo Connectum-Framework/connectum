@@ -248,12 +248,18 @@ describe("reflection descriptor inputs", () => {
         }
         const plainSupplied = clone(FileDescriptorProtoSchema, bootstrap);
         plainSupplied.options = create(FileOptionsSchema, { javaPackage: "com.google.protobuf" });
-        for (const merged of [mergeSources([annotatedBootstrap], [plainSupplied])[0], mergeSources([plainSupplied], [annotatedBootstrap])[0]]) {
-            assert.ok(merged);
-            assert.notStrictEqual(merged, plainSupplied);
-            assert.equal(merged.sourceCodeInfo?.location[0]?.leadingComments, "bootstrap comment\n");
+        const [emptySupplied] = snapshotSources({ fileDescriptorSet: binary({ ...plainSupplied, sourceCodeInfo: create(SourceCodeInfoSchema) }) });
+        assert.ok(emptySupplied);
+        for (const complete of [plainSupplied, emptySupplied]) {
+            for (const merged of [mergeSources([annotatedBootstrap], [complete])[0], mergeSources([complete], [annotatedBootstrap])[0]]) {
+                assert.ok(merged);
+                assert.equal(merged.options?.javaPackage, "com.google.protobuf");
+                assert.equal(merged.sourceCodeInfo?.location[0]?.leadingComments, "bootstrap comment\n");
+                assert.notStrictEqual(merged, complete);
+            }
         }
         assert.equal(plainSupplied.sourceCodeInfo, undefined);
+        assert.deepEqual(emptySupplied.sourceCodeInfo?.location, []);
 
         const changedNumber = clone(FileDescriptorProtoSchema, bootstrap);
         const packageField = changedNumber.messageType.find((entry) => entry.name === "FileDescriptorProto")?.field.find((entry) => entry.name === "package");
@@ -296,12 +302,17 @@ describe("reflection descriptor inputs", () => {
         withComments.sourceCodeInfo = create(SourceCodeInfoSchema, {
             location: [{ path: [4, 0, 5, 0, 3, 2, 0], leadingComments: "left comment\n" }],
         });
-        const preferred = mergeSources([withComments], [right])[0];
-        assert.ok(preferred);
-        const preferredDeclarations = preferred.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options?.declaration;
-        assert.ok(preferredDeclarations);
-        assert.deepEqual(preferredDeclarations.map((declaration) => declaration.number), [100, 101, 102]);
-        assert.equal(preferred.sourceCodeInfo?.location[0]?.leadingComments, "left comment\n");
+        const [emptyRight] = snapshotSources({ fileDescriptorSet: binary({ ...right, sourceCodeInfo: create(SourceCodeInfoSchema) }) });
+        assert.ok(emptyRight);
+        assert.deepEqual(emptyRight.sourceCodeInfo?.location, []);
+        for (const incoming of [right, emptyRight]) {
+            const preferred = mergeSources([withComments], [incoming])[0];
+            assert.ok(preferred);
+            const preferredDeclarations = preferred.messageType.find((message) => message.name === "Extendable")?.extensionRange[0]?.options?.declaration;
+            assert.ok(preferredDeclarations);
+            assert.deepEqual(preferredDeclarations.map((declaration) => declaration.number), [100, 101, 102]);
+            assert.equal(preferred.sourceCodeInfo?.location[0]?.leadingComments, "left comment\n");
+        }
     });
 
     it("rejects conflicting extension range declarations with the same number", () => {

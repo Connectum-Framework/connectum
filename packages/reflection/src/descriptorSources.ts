@@ -13,6 +13,7 @@ import {
     FileDescriptorSetSchema,
     FileOptionsSchema,
     file_google_protobuf_descriptor,
+    type SourceCodeInfo,
     SourceCodeInfoSchema,
 } from "@bufbuild/protobuf/wkt";
 
@@ -39,6 +40,10 @@ const STANDARD_FILE_CODEGEN_OPTIONS = [
     FileOptionsSchema.field.objcClassPrefix,
     FileOptionsSchema.field.csharpNamespace,
 ];
+
+function hasSourceLocations(info: SourceCodeInfo | undefined): info is SourceCodeInfo {
+    return info !== undefined && info.location.length > 0;
+}
 
 function isBootstrapDescriptor(file: FileDescriptorProto, bootstrapBytes: Uint8Array): boolean {
     return sameBytes(toBinary(FileDescriptorProtoSchema, { ...file, sourceCodeInfo: undefined }), bootstrapBytes);
@@ -286,7 +291,7 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
             }
             const complete = existingBootstrap ? file : existing;
             const bootstrap = existingBootstrap ? existing : file;
-            if (complete.sourceCodeInfo === undefined && bootstrap.sourceCodeInfo !== undefined) {
+            if (!hasSourceLocations(complete.sourceCodeInfo) && hasSourceLocations(bootstrap.sourceCodeInfo)) {
                 const merged = clone(FileDescriptorProtoSchema, complete);
                 merged.sourceCodeInfo = clone(SourceCodeInfoSchema, bootstrap.sourceCodeInfo);
                 files.set(file.name, merged);
@@ -301,17 +306,18 @@ function addFile(files: Map<string, FileDescriptorProto>, file: FileDescriptorPr
     if (!sameBytes(left.bytes, right.bytes)) {
         throw new Error(`Reflection: conflicting definitions of "${file.name}"`);
     }
-    if (!left.hasSourceOnlyOptions && existing.sourceCodeInfo === undefined) {
+    const hasExistingLocations = hasSourceLocations(existing.sourceCodeInfo);
+    if (!left.hasSourceOnlyOptions && !hasExistingLocations) {
         files.set(file.name, file);
         return;
     }
+    const preferLeftOrder = hasExistingLocations && !hasSourceLocations(file.sourceCodeInfo);
     const merged = clone(FileDescriptorProtoSchema, file);
     if (left.hasSourceOnlyOptions) {
         const metadata = clone(FileDescriptorProtoSchema, existing);
-        const preferLeftOrder = file.sourceCodeInfo === undefined && existing.sourceCodeInfo !== undefined;
         mergeSourceMetadata(reflect(FileDescriptorProtoSchema, metadata), reflect(FileDescriptorProtoSchema, merged), sourceOnly, file.name, preferLeftOrder);
     }
-    if (file.sourceCodeInfo === undefined && existing.sourceCodeInfo !== undefined) merged.sourceCodeInfo = existing.sourceCodeInfo;
+    if (preferLeftOrder) merged.sourceCodeInfo = existing.sourceCodeInfo;
     files.set(file.name, merged);
 }
 
