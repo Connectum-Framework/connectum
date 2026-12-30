@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { describe, it, mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { StringValueSchema } from "@bufbuild/protobuf/wkt";
+import { MethodOptions_IdempotencyLevel as Level, StringValueSchema } from "@bufbuild/protobuf/wkt";
 import type { Interceptor, UnaryRequest, UnaryResponse } from "@connectrpc/connect";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { createMockRequest } from "@connectum/test-fixtures";
@@ -11,7 +11,9 @@ import { ExponentialBackoff } from "cockatiel";
 import { createRetryInterceptor } from "../../src/retry.ts";
 
 function request(signal = new AbortController().signal): UnaryRequest {
-    return { ...createMockRequest(), signal, requestMethod: "POST", contextValues: createContextValues() };
+    const req = createMockRequest();
+    req.method.idempotency = Level.IDEMPOTENT;
+    return { ...req, signal, requestMethod: "POST", contextValues: createContextValues() };
 }
 function response(req: UnaryRequest): UnaryResponse {
     return { stream: false, service: req.service, method: req.method, message: req.message, header: new Headers(), trailer: new Headers() };

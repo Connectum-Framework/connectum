@@ -179,7 +179,7 @@ transportParityTest("parity 3.3b: retry interceptor retries Unavailable up to ma
             return `done:${message}`;
         }),
     ],
-    interceptors: [createRetryInterceptor({ maxRetries: 1, initialDelay: 1, maxDelay: 2 })],
+    interceptors: [createRetryInterceptor({ idempotentOnly: false, maxRetries: 1, initialDelay: 1, maxDelay: 2 })],
     scenario: async ({ transport, transportKind }) => {
         const client = createClient(EchoService, transport);
         const keys = { flaky: `flaky-${transportKind}`, down: `down-${transportKind}`, invalid: `invalid-${transportKind}` };
@@ -556,7 +556,7 @@ transportParityTest("parity: fallback is served after retry is exhausted and beh
         perRunDefaultChain(() =>
             createDefaultInterceptors({
                 errorHandler: { logErrors: false },
-                retry: { maxRetries: 1, initialDelay: 1, maxDelay: 2 },
+                retry: { idempotentOnly: false, maxRetries: 1, initialDelay: 1, maxDelay: 2 },
                 circuitBreaker: { threshold: 2, halfOpenAfter: 60_000 },
                 fallback: { handler: fallbackChainAnswers },
             }),

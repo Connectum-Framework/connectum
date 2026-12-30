@@ -218,7 +218,7 @@ describe("bulkhead cancellation accounting", { timeout: 10_000 }, () => {
                 createTimeoutInterceptor({ duration: 50 }),
                 createBulkheadInterceptor({ capacity: 1, queueSize: 0 }),
                 observeRetrySettlement,
-                createRetryInterceptor({ maxRetries: 2, initialDelay: 2_000, maxDelay: 2_000 }),
+                createRetryInterceptor({ idempotentOnly: false, maxRetries: 2, initialDelay: 2_000, maxDelay: 2_000 }),
             ],
             services: [
                 defineService(EchoService, {

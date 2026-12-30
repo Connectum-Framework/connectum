@@ -23,6 +23,7 @@ describe('Resilience Pattern Integration', () => {
     it('should retry with circuit breaker and timeout', async () => {
         // Setup: retry 3 times, circuit breaker threshold 5, timeout 1s
         const retryInterceptor = createRetryInterceptor({
+            idempotentOnly: false,
             maxRetries: 3,
             initialDelay: 10,
         });
@@ -180,6 +181,7 @@ describe('Resilience Pattern Integration', () => {
         // Retrying DeadlineExceeded is opt-in (it is not a default retryable code), so the
         // timeout is attempted again on purpose here: 1 initial attempt + 2 retries.
         const retryInterceptor = createRetryInterceptor({
+            idempotentOnly: false,
             maxRetries: 2,
             initialDelay: 10,
             retryableCodes: [Code.DeadlineExceeded],
@@ -223,6 +225,7 @@ describe('Resilience Pattern Integration', () => {
     it('should combine retry, timeout, circuit breaker, and fallback', async () => {
         // Complete resilience stack
         const retryInterceptor = createRetryInterceptor({
+            idempotentOnly: false,
             maxRetries: 1,
             initialDelay: 10,
         });

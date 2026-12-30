@@ -83,6 +83,7 @@ describe("real collector", { skip: process.env.CONNECTUM_REAL_COLLECTOR === "1" 
             echo: (req) => {
                 if (req.value === "missing") throw new ConnectError("no such item", Code.NotFound);
                 if (req.value === "broken") throw new ConnectError("backend gone", Code.Unavailable);
+                if (req.value === "canceled") throw new ConnectError("caller left", Code.Canceled);
                 return create(ItemSchema, { value: req.value, sequence: req.sequence });
             },
             async *server(req) {
@@ -114,6 +115,7 @@ describe("real collector", { skip: process.env.CONNECTUM_REAL_COLLECTOR === "1" 
             sizes = { request: JSON.stringify(request.value).length, response: response.value.length };
             await assert.rejects(() => client.echo(create(ItemSchema, { value: "missing" })));
             await assert.rejects(() => client.echo(create(ItemSchema, { value: "broken" })));
+            await assert.rejects(() => client.echo({ value: "canceled" }), { code: Code.Canceled });
             for await (const _ of client.server(create(ItemSchema, { value: "ok" }))) {
                 // Drain: the calls end with the stream.
             }
@@ -179,7 +181,24 @@ describe("real collector", { skip: process.env.CONNECTUM_REAL_COLLECTOR === "1" 
 
     /** Server and client spans of one method with the given status code as text blocks. */
     const spansOf = (kind: "Server" | "Client", method: string, errorType?: string) =>
-        blocksOf(log, /Span #\d+\n/).filter((block) => block.includes(`Kind           : ${kind}`) && block.includes(`Str(${method})`) && (errorType === undefined || block.includes(`Str(${errorType})`)));
+        blocksOf(log, /Span #\d+\n/)
+            // The final span of a batch can be followed by metrics for other calls.
+            .map((block) => block.split(/ResourceMetrics #|Metric #|ResourceSpans #/, 1)[0] ?? "")
+            .filter((block) => block.includes(`Kind           : ${kind}`) && block.includes(`Str(${method})`) && (errorType === undefined || block.includes(`Str(${errorType})`)));
+
+    for (const code of ["CANCELED", "UNAVAILABLE"]) {
+        it(`exports one span per side with the ${code} attributes`, () => {
+            for (const kind of ["Server", "Client"] as const) {
+                const spans = spansOf(kind, "streaming.v1.StreamingService/Echo", code);
+                assert.equal(spans.length, 1);
+                const [span] = spans;
+                assert.ok(span);
+                assert.ok(span.includes(`-> error.type: Str(${code})`));
+                assert.ok(span.includes(`-> rpc.response.status_code: Str(${code})`));
+                assert.match(span, kind === "Server" && code === "CANCELED" ? /Status code\s*: Unset/ : /Status code\s*: Error/);
+            }
+        });
+    }
 
     it("leaves the server span status unset for NOT_FOUND and marks the client span, and marks both for UNAVAILABLE", () => {
         const [serverNotFound] = spansOf("Server", "streaming.v1.StreamingService/Echo", "NOT_FOUND");

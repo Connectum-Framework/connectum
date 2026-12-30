@@ -362,7 +362,7 @@ for (const transportKind of ["local", "http"] as const) {
                 await withRpc(
                     transportKind,
                     "client",
-                    [observeSettlement, createRetryInterceptor({ maxRetries: 2, initialDelay: 2_000, maxDelay: 2_000 }), spyRetryAttempt],
+                    [observeSettlement, createRetryInterceptor({ idempotentOnly: false, maxRetries: 2, initialDelay: 2_000, maxDelay: 2_000 }), spyRetryAttempt],
                     implementation,
                     async (transport) => {
                         const controller = new AbortController();

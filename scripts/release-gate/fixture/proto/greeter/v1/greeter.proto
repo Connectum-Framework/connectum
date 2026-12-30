@@ -16,6 +16,16 @@ service GreeterService {
   rpc SayHelloChat(stream HelloRequest) returns (stream HelloReply);
 }
 
+service GreetingStore {
+  rpc SetGreeting(HelloRequest) returns (HelloReply) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc ReadGreeting(HelloRequest) returns (HelloReply) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc AppendGreeting(HelloRequest) returns (HelloReply);
+}
+
 message HelloRequest {
   string name = 1;
 }
