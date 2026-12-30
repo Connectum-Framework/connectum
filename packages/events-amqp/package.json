@@ -57,7 +57,7 @@
     "access": "public"
   },
   "dependencies": {
-    "amqplib": "^2.4.4"
+    "amqplib": "^2.4.5"
   },
   "peerDependencies": {
     "@connectum/events": "workspace:^"
