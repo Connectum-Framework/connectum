@@ -273,6 +273,15 @@ importers:
       '@connectrpc/connect-node':
         specifier: 'catalog:'
         version: 2.3.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.2(@bufbuild/protobuf@2.17.0))
+      '@connectum/auth':
+        specifier: workspace:^
+        version: link:../auth
+      '@connectum/core':
+        specifier: workspace:^
+        version: link:../core
+      '@connectum/events':
+        specifier: workspace:^
+        version: link:../events
       citty:
         specifier: ^0.2.2
         version: 0.2.2
@@ -289,9 +298,6 @@ importers:
       '@bufbuild/protoc-gen-es':
         specifier: 'catalog:'
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
-      '@connectum/core':
-        specifier: workspace:^
-        version: link:../core
       '@connectum/healthcheck':
         specifier: workspace:^
         version: link:../healthcheck

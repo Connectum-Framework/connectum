@@ -37,7 +37,8 @@ export { composeMiddleware } from "./middleware.ts";
 export type { SubscriptionPatternRule } from "./subscriptionPatterns.ts";
 export { assertPublishTopic, assertSubscriptionPatterns } from "./subscriptionPatterns.ts";
 // Topic resolution
-export { resolveTopicName } from "./topic.ts";
+export type { ExplainedTopicName, TopicOrigin } from "./topic.ts";
+export { explainTopicName, resolveTopicName } from "./topic.ts";
 // Types
 export type {
     AdapterContext,

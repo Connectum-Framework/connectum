@@ -57,8 +57,37 @@ export interface ResolvedMethodAuth {
     readonly resources?: readonly ResolvedResourceRule[] | undefined;
 }
 
-/** Cache for resolved method auth to avoid repeated proto reads. */
-const resolvedCache = new WeakMap<DescMethod, ResolvedMethodAuth>();
+/**
+ * Where a resolved authorization field comes from.
+ *
+ * `"method"` - the method's own option sets the field; `"service"` - the service
+ * default does; `"none"` - neither level sets it and the built-in default applies.
+ */
+export type AuthOrigin = "method" | "service" | "none";
+
+/**
+ * Resolved authorization of a method and the origin of each inheritable field.
+ * Resource rules are always declared directly on the method.
+ *
+ * Result of {@link explainMethodAuth}.
+ */
+export interface ExplainedMethodAuth {
+    /** The authorization the method resolves to, the same value {@link resolveMethodAuth} returns. */
+    readonly resolved: ResolvedMethodAuth;
+    /**
+     * Origin of each inheritable field. A method can take
+     * `requires` from itself and `policy` from the service at the same time.
+     */
+    readonly origin: {
+        readonly public: AuthOrigin;
+        readonly internal: AuthOrigin;
+        readonly requires: AuthOrigin;
+        readonly policy: AuthOrigin;
+    };
+}
+
+/** Cache for explained method auth to avoid repeated proto reads. */
+const explainedCache = new WeakMap<DescMethod, ExplainedMethodAuth>();
 
 /**
  * Default resolved auth when no proto options are set.
@@ -77,7 +106,8 @@ const DEFAULT_RESOLVED: ResolvedMethodAuth = {
  * (`method_auth`). Method-level settings take priority over service-level ones.
  *
  * Results are cached in a `WeakMap` keyed by `DescMethod` (singleton per method,
- * so 100% cache hit after the first call for each method).
+ * so 100% cache hit after the first call for each method). Returns the `resolved`
+ * part of {@link explainMethodAuth}, which reports where each inheritable field comes from.
  *
  * Priority (method overrides service):
  * ```
@@ -96,20 +126,40 @@ const DEFAULT_RESOLVED: ResolvedMethodAuth = {
  *   public method, or a rule on a client- or bidirectional-streaming method
  */
 export function resolveMethodAuth(method: DescMethod): ResolvedMethodAuth {
-    const cached = resolvedCache.get(method);
+    return explainMethodAuth(method).resolved;
+}
+
+/**
+ * Resolve authorization for an RPC method and report the origin of each inheritable field.
+ *
+ * The merge is per field: a method can take `requires` from itself and `policy` from the
+ * service default at the same time, so the origin is reported for each field separately.
+ * The same computation backs {@link resolveMethodAuth}, which returns its `resolved` part;
+ * both share one cache and return the same objects.
+ *
+ * @param method - The protobuf method descriptor
+ * @returns The resolved authorization and, for each inheritable field, whether it comes from the method's
+ *   own option, from the service default, or from neither
+ * @throws {Error} Under the same conditions as {@link resolveMethodAuth}: an effective policy
+ *   that is not `"allow"` or `"deny"`, or a method that resolves to both `public` and `internal`.
+ *   A failed resolution is not cached.
+ * @throws {ResourceRuleError} When a method declares an invalid resource rule.
+ */
+export function explainMethodAuth(method: DescMethod): ExplainedMethodAuth {
+    const cached = explainedCache.get(method);
     if (cached !== undefined) {
         return cached;
     }
 
     const result = computeMethodAuth(method);
-    resolvedCache.set(method, result);
+    explainedCache.set(method, result);
     return result;
 }
 
 /**
- * Compute the resolved auth for a method (uncached).
+ * Compute the resolved auth for a method and the origin of each field (uncached).
  */
-function computeMethodAuth(method: DescMethod): ResolvedMethodAuth {
+function computeMethodAuth(method: DescMethod): ExplainedMethodAuth {
     const service = method.parent;
 
     // Read service-level defaults
@@ -122,20 +172,27 @@ function computeMethodAuth(method: DescMethod): ResolvedMethodAuth {
 
     // If neither option is set, return default
     if (svcAuth === undefined && mtdAuth === undefined) {
-        return DEFAULT_RESOLVED;
+        return {
+            resolved: DEFAULT_RESOLVED,
+            origin: { public: "none", internal: "none", requires: "none", policy: "none" },
+        };
     }
 
     // Resolve `public` field with presence-aware override logic.
     // Method-level explicit setting takes priority over service-level.
     // Uses isFieldSet() to distinguish "not set" from "set to false" in proto2 optional bool.
+    // The origin and the value are taken from the same decision, so a reported origin
+    // always names the level the value came from.
     const methodPublicSet = mtdAuth !== undefined && isFieldSet(mtdAuth, MethodAuthSchema.field.public);
     const servicePublicSet = svcAuth !== undefined && isFieldSet(svcAuth, ServiceAuthSchema.field.public);
-    const isPublic = methodPublicSet ? mtdAuth?.public === true : servicePublicSet ? svcAuth?.public === true : false;
+    const publicOrigin: AuthOrigin = methodPublicSet ? "method" : servicePublicSet ? "service" : "none";
+    const isPublic = publicOrigin === "method" ? mtdAuth?.public === true : publicOrigin === "service" ? svcAuth?.public === true : false;
 
     // Resolve `internal` field with the same presence-aware override logic as `public`.
     const methodInternalSet = mtdAuth !== undefined && isFieldSet(mtdAuth, MethodAuthSchema.field.internal);
     const serviceInternalSet = svcAuth !== undefined && isFieldSet(svcAuth, ServiceAuthSchema.field.internal);
-    const isInternal = methodInternalSet ? mtdAuth?.internal === true : serviceInternalSet ? svcAuth?.internal === true : false;
+    const internalOrigin: AuthOrigin = methodInternalSet ? "method" : serviceInternalSet ? "service" : "none";
+    const isInternal = internalOrigin === "method" ? mtdAuth?.internal === true : internalOrigin === "service" ? svcAuth?.internal === true : false;
 
     // A method is either reachable without an end-user identity because anyone
     // may call it (`public`) or because only a trusted peer service may call it
@@ -154,18 +211,24 @@ function computeMethodAuth(method: DescMethod): ResolvedMethodAuth {
     // Method-level requires overrides service-level default_requires.
     // An empty `roles` or `scopes` list places no restriction on that dimension
     // and `requires {}` means "authenticated callers only" (see satisfiesRequirements).
-    // A submessage field is undefined when not set in proto2.
+    // A submessage field is undefined when not set in proto2, so "set" means present:
+    // `requires {}` is set and replaces the service default as a whole.
     let requires: ResolvedMethodAuth["requires"];
+    let requiresOrigin: AuthOrigin;
     if (mtdAuth !== undefined && mtdAuth.requires !== undefined) {
         requires = {
             roles: mtdAuth.requires.roles,
             scopes: mtdAuth.requires.scopes,
         };
+        requiresOrigin = "method";
     } else if (svcAuth !== undefined && svcAuth.defaultRequires !== undefined) {
         requires = {
             roles: svcAuth.defaultRequires.roles,
             scopes: svcAuth.defaultRequires.scopes,
         };
+        requiresOrigin = "service";
+    } else {
+        requiresOrigin = "none";
     }
 
     // Resolve `policy` field.
@@ -175,13 +238,17 @@ function computeMethodAuth(method: DescMethod): ResolvedMethodAuth {
     // default must not stay hidden just because every method happens to set its own policy.
     const servicePolicy = svcAuth !== undefined && svcAuth.defaultPolicy !== "" ? normalizePolicy(svcAuth.defaultPolicy, method, "service_auth.default_policy") : undefined;
     const methodPolicy = mtdAuth !== undefined && mtdAuth.policy !== "" ? normalizePolicy(mtdAuth.policy, method, "method_auth.policy") : undefined;
-    const policy: ResolvedMethodAuth["policy"] = methodPolicy ?? servicePolicy;
-    const policyInherited = methodPolicy === undefined && servicePolicy !== undefined;
+    const policyOrigin: AuthOrigin = methodPolicy !== undefined ? "method" : servicePolicy !== undefined ? "service" : "none";
+    const policy = methodPolicy ?? servicePolicy;
+    const policyInherited = policyOrigin === "service";
 
     // Resource rules exist on the method only: a resource is always specific to one method's request.
     const resources = mtdAuth !== undefined ? resolveResourceRules(method, mtdAuth.resources, isPublic) : undefined;
 
-    return { public: isPublic, internal: isInternal, policy, requires, ...(policyInherited && { policyInherited }), ...(resources !== undefined && { resources }) };
+    return {
+        resolved: { public: isPublic, internal: isInternal, policy, requires, ...(policyInherited && { policyInherited }), ...(resources !== undefined && { resources }) },
+        origin: { public: publicOrigin, internal: internalOrigin, requires: requiresOrigin, policy: policyOrigin },
+    };
 }
 
 /**

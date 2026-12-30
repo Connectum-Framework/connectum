@@ -1,0 +1,6 @@
+# Run from the package root. Both the generated fixture and its descriptor
+# set use the same local options, including changes awaiting publication.
+version: v2
+modules:
+  - path: proto
+  - path: tests/fixtures/contract/proto

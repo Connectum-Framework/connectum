@@ -17,6 +17,28 @@ project's runtime depends on the selected execution mode: `raw` requires
 Node.js `>=25.2.0`; `tsx` supports Node.js `>=22.13.0`. See
 [runtime compatibility](https://connectum.dev/en/guide/runtime-compatibility).
 
+## Inspect a contract
+
+Requires `@connectum/cli` 1.4.0. In a directory with `buf.yaml`, run
+`pnpm exec connectum contract describe`. The CLI uses `buf build` on PATH
+and reads its output in memory. Install the project's dependencies first.
+Use one source at a time.
+
+```bash
+pnpm exec connectum contract describe --project . --service trips.v1.TripService
+pnpm exec connectum contract describe --from http://localhost:5000
+buf build --as-file-descriptor-set -o release.binpb
+pnpm exec connectum contract describe --descriptor release.binpb
+```
+
+The first example assumes a project declaring `trips.v1.TripService`.
+Reflection lists services the server advertises. Set `--timeout` in milliseconds
+per reflection request (default 10000). A descriptor file includes imports
+and works without Buf. The output explains method kinds, idempotency, access
+requirements and what topic each RPC would use as an event handler.
+The application decides which handlers actually run. Output is intended for
+people and its text format may change.
+
 ## Start here
 
 From a project where `@connectum/cli` is installed, create and start a service:
