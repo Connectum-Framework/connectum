@@ -6,6 +6,9 @@ on:
     types: [opened, edited, labeled, unlabeled]
 permissions:
   contents: read
+concurrency:
+  group: auto-assign-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -17,8 +20,7 @@ jobs:
       - uses: wow-actions/auto-assign@67fafa03df61d7e5f201734a2fa60d1ab111880d # v3
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
           assignees: intech
-          numOfAssignee: 1
+          numberOfAssignees: 1
           reviewers: intech
           numberOfReviewers: 1

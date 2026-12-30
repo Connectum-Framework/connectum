@@ -9,9 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+  contents: read
 
 jobs:
   release:
@@ -19,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     # Longer than the CI jobs: a release run publishes 15 packages to npm.
     timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
     steps:
       - name: Generate App token
         id: app-token
